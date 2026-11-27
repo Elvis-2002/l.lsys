@@ -5,25 +5,76 @@ service cloud.firestore {
     function isStaff() { return request.auth != null && exists(staffDoc()); }
     function isAdmin() { return isStaff() && get(staffDoc()).data.role == "admin"; }
 
+    function validStr(v, max) { return v is string && v.size() <= max; }
+    function validDate(v) { return v is string && v.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
+    function validNum(v, min, max) { return (v is int || v is float) && v >= min && v <= max; }
+    function validSaleMethod(v) { return v in ["Cash", "MTN Mobile Money", "Airtel Money", "Credit"]; }
+
     // One staff document per person, created by hand in the console: { role: "admin" | "attendant", name: "..." }
     match /shops/main/staff/{uid} {
       allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
       allow write: if false;
     }
-    // Buying costs, restock prices and expenses: administrators only.
+
+    // Buying costs, restock prices, expenses, and creditor bills/payments: administrators only.
     match /shops/main/costs/{id}    { allow read, write: if isAdmin(); }
     match /shops/main/expenses/{id} { allow read, write: if isAdmin(); }
-    match /shops/main/products/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+
+    // Spare parts catalog (buying cost is never stored here).
+    match /shops/main/products/{id} {
+      allow read: if isStaff();
+      allow create, update: if isAdmin()
+        && !("cost" in request.resource.data)
+        && validStr(request.resource.data.name, 140)
+        && request.resource.data.name.size() > 0
+        && validNum(request.resource.data.sell, 0, 1000000000)
+        && (!("img" in request.resource.data) || validStr(request.resource.data.img, 200000));
+      allow delete: if isAdmin();
+    }
+
+    // Bicycles catalog (attendants can only mark an available, unreserved bike as sold or link a credit sale).
     match /shops/main/bikes/{id} {
       allow read: if isStaff();
       allow create, delete: if isAdmin();
-      allow update: if isAdmin() || (isStaff() && resource.data.status == "Available"
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "soldDate", "saleId"]));
+      allow update: if isAdmin() || (
+        isStaff()
+        && resource.data.status == "Available"
+        && (!("saleId" in resource.data) || resource.data.saleId == "")
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "soldDate", "saleId"])
+        && request.resource.data.status in ["Available", "Sold"]
+        && (request.resource.data.soldDate == "" || validDate(request.resource.data.soldDate))
+        && request.resource.data.saleId != ""
+      );
     }
+
+    // Ledger entries: attendants may ONLY create strictly validated Sale entries (never edit/delete/void).
     match /shops/main/entries/{id} {
       allow read: if isStaff();
-      allow create: if isAdmin() || (isStaff() && request.resource.data.type == "Sale");
+      allow create: if isAdmin() || (
+        isStaff()
+        && request.resource.data.keys().hasOnly([
+          "id", "by", "date", "type", "item", "productId", "bikeId", "qty", "price", "method", "note"
+        ])
+        && string(request.resource.data.id) == id
+        && request.resource.data.type == "Sale"
+        && validDate(request.resource.data.date)
+        && validStr(request.resource.data.item, 150)
+        && request.resource.data.item.size() > 0
+        && validNum(request.resource.data.qty, 0.001, 100000)
+        && validNum(request.resource.data.price, 0, 1000000000)
+        && validSaleMethod(request.resource.data.method)
+        && validStr(request.resource.data.note, 150)
+        && validStr(request.resource.data.by, 100)
+        && validStr(request.resource.data.productId, 60)
+        && validStr(request.resource.data.bikeId, 60)
+        && (request.resource.data.method != "Credit" || request.resource.data.note.size() > 0)
+      );
       allow update, delete: if isAdmin();
+    }
+
+    // Deny access to any other collections by default.
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
