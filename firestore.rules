@@ -8,7 +8,7 @@ service cloud.firestore {
     function validStr(v, max) { return v is string && v.size() <= max; }
     function validDate(v) { return v is string && v.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
     function validNum(v, min, max) { return (v is int || v is float) && v >= min && v <= max; }
-    function validSaleMethod(v) { return v in ["Cash", "MTN Mobile Money", "Airtel Money", "Credit"]; }
+    function validSaleMethod(v) { return v in ["Cash", "Mobile Money", "MTN Mobile Money", "Airtel Money", "Credit"]; }
 
     // One staff document per person, created by hand in the console: { role: "admin" | "attendant", name: "..." }
     match /shops/main/staff/{uid} {
@@ -53,7 +53,7 @@ service cloud.firestore {
       allow create: if isAdmin() || (
         isStaff()
         && request.resource.data.keys().hasOnly([
-          "id", "by", "date", "type", "item", "productId", "bikeId", "qty", "price", "method", "note"
+          "id", "by", "date", "type", "item", "productId", "bikeId", "qty", "price", "list", "method", "note"
         ])
         && string(request.resource.data.id) == id
         && request.resource.data.type == "Sale"
@@ -67,6 +67,7 @@ service cloud.firestore {
         && validStr(request.resource.data.by, 100)
         && validStr(request.resource.data.productId, 60)
         && validStr(request.resource.data.bikeId, 60)
+        && (!("list" in request.resource.data) || validNum(request.resource.data.list, 0, 1000000000))
         && (request.resource.data.method != "Credit" || request.resource.data.note.size() > 0)
       );
       allow update, delete: if isAdmin();

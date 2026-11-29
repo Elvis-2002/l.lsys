@@ -957,6 +957,10 @@ input[readonly] {
   grid-template-columns: repeat(3, 1fr);
 }
 
+.pay-grid.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .pay-btn {
   display: flex;
   flex-direction: column;
@@ -987,6 +991,13 @@ input[readonly] {
   border-color: var(--cash);
   color: #fff;
   box-shadow: 0 4px 12px rgba(21, 128, 61, 0.32);
+}
+
+.pay-btn.p-momo.on {
+  background: var(--mtn);
+  border-color: #ca8a04;
+  color: var(--mtn-fg);
+  box-shadow: 0 4px 12px rgba(250, 204, 21, 0.45);
 }
 
 .pay-btn.p-mtn.on {
@@ -1957,3 +1968,29 @@ input[type="checkbox"] {
     font-size: 18px;
   }
 }
+
+
+/* Stock status colours: good = green, low = yellow, out = red */
+.tl.st-g { background: #16a34a; color: #fff; }
+.tl.st-y { background: #facc15; color: #422006; }
+.tl.st-r { background: #dc2626; color: #fff; }
+.fpill.f-g { border-color: #16a34a; }
+.fpill.f-g .bi { color: #16a34a; }
+.fpill.f-y { border-color: #eab308; }
+.fpill.f-y .bi { color: #eab308; }
+.fpill.f-r { border-color: #dc2626; }
+.fpill.f-r .bi { color: #dc2626; }
+.fpill.f-g.on { background: #16a34a; border-color: #16a34a; color: #fff; }
+.fpill.f-y.on { background: #facc15; border-color: #ca8a04; color: #422006; }
+.fpill.f-r.on { background: #dc2626; border-color: #dc2626; color: #fff; }
+.fpill.f-g.on .bi, .fpill.f-r.on .bi { color: #fff; }
+.fpill.f-y.on .bi { color: #422006; }
+
+
+/* Negotiation */
+.tl.tl-neg { background: #4f46e5; color: #fff; }
+.neg { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1.5px dashed var(--line); border-radius: 12px; }
+.neg:empty { display: none; }
+.neg-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.neg-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.neg-btns .btn { min-height: 44px; flex: 1 0 auto; }
