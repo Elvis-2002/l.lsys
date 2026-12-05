@@ -46,7 +46,8 @@ if (!CONFIG.apiKey || CONFIG.apiKey.startsWith("PASTE")) {
 
   window.LLCloud = {
     put(c, o) { if (role) writesFor(c, o, role).forEach(([p, d, opt]) => setDoc(doc(db, BASE + p), d, opt || {}).catch(fail)); },
-    del(c, id) { if (role === "admin") deletesFor(c, id).forEach(p => deleteDoc(doc(db, BASE + p)).catch(() => {})); }
+    del(c, id) { if (role === "admin") deletesFor(c, id).forEach(p => deleteDoc(doc(db, BASE + p)).catch(() => {})); },
+    logout() { doSignOut(); }
   };
 
   function doSignOut() {
@@ -210,24 +211,39 @@ if (!CONFIG.apiKey || CONFIG.apiKey.startsWith("PASTE")) {
       return;
     }
     say('<div class="status-pill"><span class="dot wait"></span><span>Opening your account…</span></div>');
+    const RK = "ll_role_v1";
+    const cachedRole = uid => {
+      try {
+        const r = JSON.parse(localStorage.getItem(RK) || "null");
+        return r && r.uid === uid && (r.role === "admin" || r.role === "attendant") ? r.role : null;
+      } catch (e) { return null; }
+    };
+    const denied = e => !!e && e.code === "permission-denied";
     try {
-      const s = await getDoc(doc(db, BASE + "staff/" + user.uid));
-      if (s.exists()) {
-        const d = s.data() || {};
-        role = d.role === "admin" ? "admin" : "attendant";
-        who = (d.name || "").trim().slice(0, 80) || user.email || (role === "admin" ? "Owner" : "Staff");
+      // Only the two emails listed in the Firebase rules can read these two placeholder documents.
+      await getDoc(doc(db, BASE + "meta/ping"));
+      role = "attendant";
+      try {
+        await getDoc(doc(db, BASE + "ownermeta/ping"));
+        role = "admin";
+      } catch (e) {
+        if (!denied(e)) role = cachedRole(user.uid) || "attendant"; // offline: trust what this phone saw last time
       }
     } catch (e) {
-      role = null;
+      role = denied(e) ? null : cachedRole(user.uid);
     }
+    try {
+      if (role) localStorage.setItem(RK, JSON.stringify({ uid: user.uid, role }));
+      else localStorage.removeItem(RK);
+    } catch (e) {}
+    if (role) who = (user.displayName || (user.email || "").split("@")[0] || (role === "admin" ? "Owner" : "Staff")).slice(0, 80);
     if (!role) {
       lock(true);
       say(
         '<div class="login-card">' +
           '<div class="modal-ico" style="color:var(--warn)"><i class="bi bi-shield-exclamation"></i></div>' +
-          '<h2>Account not ready</h2>' +
-          '<p class="note">Ask the shop owner to activate this account.</p>' +
-          '<details class="note" style="margin:10px 0;text-align:left"><summary>Setup info for owner</summary><p style="word-break:break-all">UID: <code>' + esc(user.uid) + '</code></p></details>' +
+          '<h2>Not allowed</h2>' +
+          '<p class="note">This email is not set up for this shop. Ask the shop owner.</p>' +
           '<button class="btn pri big-btn" id="cout"><i class="bi bi-box-arrow-right"></i> Sign Out</button>' +
         '</div>'
       );

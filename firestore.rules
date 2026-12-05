@@ -1,20 +1,21 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function staffDoc() { return /databases/$(database)/documents/shops/main/staff/$(request.auth.uid); }
-    function isStaff() { return request.auth != null && exists(staffDoc()); }
-    function isAdmin() { return isStaff() && get(staffDoc()).data.role == "admin"; }
+    // Roles come from the sign-in email. Replace the two placeholders below with the real
+    // login emails, in lowercase, when you paste these rules into the Firebase console.
+    // Until you do, nobody can get in (it fails closed).
+    function mail() { return request.auth != null && ("email" in request.auth.token) ? request.auth.token.email.lower() : ""; }
+    function isAdmin() { return mail() == "OWNER_EMAIL_HERE"; }
+    function isStaff() { return isAdmin() || mail() == "ATTENDANT_EMAIL_HERE"; }
 
     function validStr(v, max) { return v is string && v.size() <= max; }
     function validDate(v) { return v is string && v.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
     function validNum(v, min, max) { return (v is int || v is float) && v >= min && v <= max; }
     function validSaleMethod(v) { return v in ["Cash", "Mobile Money", "MTN Mobile Money", "Airtel Money", "Credit"]; }
 
-    // One staff document per person, created by hand in the console: { role: "admin" | "attendant", name: "..." }
-    match /shops/main/staff/{uid} {
-      allow read: if request.auth != null && (request.auth.uid == uid || isAdmin());
-      allow write: if false;
-    }
+    // Placeholder documents the app reads once at sign-in to learn the role. They never need to exist.
+    match /shops/main/meta/{id}      { allow read: if isStaff(); allow write: if false; }
+    match /shops/main/ownermeta/{id} { allow read: if isAdmin(); allow write: if false; }
 
     // Buying costs, restock prices, expenses, and creditor bills/payments: administrators only.
     match /shops/main/costs/{id}    { allow read, write: if isAdmin(); }

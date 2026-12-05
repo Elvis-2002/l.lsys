@@ -1994,3 +1994,58 @@ input[type="checkbox"] {
 .neg-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .neg-btns { display: flex; gap: 6px; flex-wrap: wrap; }
 .neg-btns .btn { min-height: 44px; flex: 1 0 auto; }
+
+
+/* Totals */
+.tot-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 8px; margin: 10px 0; }
+.tot { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; }
+.tot b { font: 700 19px Georgia, serif; font-variant-numeric: tabular-nums; }
+.tot span { font-size: 12px; color: var(--mut); }
+.tot.t-g { border-left-color: #16a34a; }
+.tot.t-y { border-left-color: #facc15; }
+.tot.t-r { border-left-color: #dc2626; }
+
+/* Stock list as a compact ledger */
+.plist.ledger { min-width: 0; font-size: 13.5px; }
+.plist.ledger th, .plist.ledger td { padding: 5px 8px; border-right: 1px solid var(--line); vertical-align: middle; }
+.plist.ledger th:last-child, .plist.ledger td:last-child { border-right: 0; }
+.plist.ledger thead th { position: sticky; top: 0; background: var(--card); z-index: 1; }
+.plist.ledger tbody tr { height: 38px; }
+.plist.ledger td.pname { min-width: 0; white-space: normal; font-weight: 600; }
+.plist.ledger .pcell { gap: 7px; min-width: 120px; }
+.plist.ledger .pcell span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+.plist.ledger .thumb, .plist.ledger .thumb-ph { width: 26px; height: 26px; border-radius: 6px; font-size: 13px; }
+.plist.ledger .pcell .spk { display: none; }
+.plist.ledger .tl { padding: 2px 8px; font-size: 12px; }
+.plist.ledger .held { display: block; font-size: 11px; color: var(--mut); margin-top: 2px; }
+.plist.ledger .acts { text-align: right; }
+.plist.ledger .acts .btn { min-height: 32px; padding: 3px 9px; }
+.plist.ledger .acts .x { min-width: 34px; min-height: 32px; }
+.plist.ledger tr.editing td, .plist.ledger .editrow td { background: var(--hl); }
+.editgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; align-items: end; padding: 4px 0; }
+.editgrid label { display: flex; flex-direction: column; font-size: 12px; color: var(--mut); gap: 3px; }
+.editgrid input.sm { width: 100%; }
+@media (max-width: 560px) { .plist.ledger .hs { display: none; } .plist.ledger .acts .lbl { display: none; } }
+
+/* App lock */
+html.applocked body > *:not(#lockscreen):not(script) { display: none !important; }
+.lockscreen { position: fixed; inset: 0; z-index: 9999; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; overflow: auto; }
+.lockscreen[hidden] { display: none !important; }
+.lock-box { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 12px; align-items: stretch; text-align: center; }
+.lock-box > div { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.lock-box h2 { margin: 0; }
+.pin-dots { display: flex; gap: 12px; justify-content: center; min-height: 20px; }
+.pin-dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid var(--acc); display: block; }
+.pin-dots i.on { background: var(--acc); }
+.pin-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; }
+.pin-pad button { min-height: 64px; font-size: 24px; font-weight: 700; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); color: var(--fg); }
+.pin-pad button:active { background: var(--hl); }
+.pin-pad button[data-lkpad="OK"] { background: var(--acc); border-color: var(--acc); color: var(--onacc); font-size: 18px; }
+.lk-links { display: flex; flex-direction: row !important; gap: 8px; justify-content: center; }
+.lk-panel .lock-box { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; text-align: left; }
+.lk-panel .lock-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mut); }
+#lockBtn.lock-on { color: var(--in); }
+
+
+/* Edited tag */
+.tl.tl-edit { background: #64748b; color: #fff; }

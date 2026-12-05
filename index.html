@@ -14,6 +14,7 @@
   <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" /></noscript>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<script>try{if(localStorage.getItem("ll_applock_v1"))document.documentElement.classList.add("applocked")}catch(e){}</script>
 </head>
 
 <body>
@@ -30,6 +31,9 @@
         <button class="btn sm-btn" id="voiceBtn" aria-label="Turn voice reading on or off"
           title="Read items and totals aloud">
           <i class="bi bi-volume-mute-fill"></i> Voice
+        </button>
+        <button class="btn sm-btn icon-btn" id="lockBtn" aria-label="App lock" title="App lock (PIN)">
+          <i class="bi bi-shield-lock-fill"></i>
         </button>
         <button class="btn sm-btn icon-btn" id="theme" aria-label="Switch light or dark" title="Light / Dark theme">
           <i class="bi bi-circle-half"></i>
@@ -80,6 +84,52 @@
       <div class="modal-acts" id="m-acts"></div>
     </div>
   </div>
+
+  <div class="modal-bg" id="edrs" role="dialog" aria-modal="true">
+    <div class="modal-box">
+      <div class="modal-ico"><i class="bi bi-pencil-square"></i></div>
+      <h3 class="modal-title">Correct stock added</h3>
+      <p class="modal-msg" id="edrs-sub"></p>
+      <div class="editgrid" style="text-align:left">
+        <label>How many were added<input id="edrs-q" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label>Buying cost each<input id="edrs-c" type="text" inputmode="decimal" autocomplete="off"></label>
+        <label style="grid-column: 1 / -1">Note<input id="edrs-n" type="text" autocomplete="off"></label>
+      </div>
+      <p class="note" id="edrs-msg" style="min-height:18px"></p>
+      <div class="modal-acts">
+        <button type="button" class="btn big-btn" id="edrs-no">Cancel</button>
+        <button type="button" class="btn big-btn save-go" id="edrs-yes"><i class="bi bi-check-lg"></i> Save correction</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="lockscreen" class="lockscreen" role="dialog" aria-modal="true" hidden>
+    <div class="lock-box">
+      <div id="lk-main">
+        <img src="icon.svg" alt="" width="56" height="56" />
+        <h2 id="lk-title">Enter your PIN</h2>
+        <p id="lk-msg" class="note"></p>
+        <div class="pin-dots" id="lk-dots"></div>
+        <div class="pin-pad" id="lk-pad">
+          <button type="button" data-lkpad="1">1</button><button type="button" data-lkpad="2">2</button><button type="button" data-lkpad="3">3</button>
+          <button type="button" data-lkpad="4">4</button><button type="button" data-lkpad="5">5</button><button type="button" data-lkpad="6">6</button>
+          <button type="button" data-lkpad="7">7</button><button type="button" data-lkpad="8">8</button><button type="button" data-lkpad="9">9</button>
+          <button type="button" data-lkpad="DEL" aria-label="Delete"><i class="bi bi-backspace-fill"></i></button><button type="button" data-lkpad="0">0</button><button type="button" data-lkpad="OK">OK</button>
+        </div>
+        <div class="lk-links">
+          <button type="button" class="btn sm-btn" id="lk-forgot">Forgot PIN?</button>
+          <button type="button" class="btn sm-btn" id="lk-cancel">Cancel</button>
+        </div>
+      </div>
+      <div id="lk-forgotbox" hidden>
+        <h2>Forgot your PIN?</h2>
+        <p id="lk-fmsg" class="note"></p>
+        <button type="button" class="btn pri big-btn" id="lk-reset">Sign out and reset</button>
+        <button type="button" class="btn big-btn" id="lk-back">Back</button>
+      </div>
+    </div>
+  </div>
+  <div id="lkpanel" class="lockscreen lk-panel" hidden></div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -263,7 +313,7 @@
 
       function clearLocal() {
         clearMemory();
-        [KEY, PKEY, BKEY, VKEY, CCK].forEach(function (k) {
+        [KEY, PKEY, BKEY, VKEY, CCK, "ll_applock_v1"].forEach(function (k) {
           try {
             localStorage.removeItem(k);
           } catch (e) { }
@@ -609,6 +659,7 @@
           method: safeMethod(e.method, true),
           note: cleanText(e.note, 150),
         };
+        if (typeof e.ed === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.ed)) out.ed = e.ed;
         var lp = safeNum(e.list, 0, 1e9, 0);
         if (lp > 0 && type === "Sale") out.list = lp;
         if (e.void) {
@@ -1161,6 +1212,9 @@
         var d = list - price;
         return { d: d, pct: Math.round((Math.abs(d) / list) * 100), below: d > 0 };
       }
+      function edTag(e) {
+        return e && e.ed ? ' <span class="tl tl-edit">Edited</span>' : "";
+      }
       function negTag(e) {
         if (!e || e.type !== "Sale" || !(+e.list > 0) || +e.price === +e.list) return "";
         var d = +e.list - +e.price;
@@ -1614,6 +1668,7 @@
             esc(e.item) +
             '</b>' +
             negTag(e) +
+            edTag(e) +
             '</td><td class="n" data-label="Qty">' +
             e.qty +
             '</td><td class="n" data-label="Price">' +
@@ -1637,6 +1692,13 @@
               '" title="Share receipt" aria-label="Share receipt">' +
               BI("share-fill") +
               "</button>"
+              : "") +
+            (a && e.type === "Restock"
+              ? '<button class="btn sm-btn icon-btn" data-edrs="' +
+              e.id +
+              '" title="Correct this stock addition" aria-label="Correct this stock addition">' +
+              BI("pencil-square") +
+              "</button> "
               : "") +
             (a
               ? '<button class="x" data-x="' +
@@ -2292,7 +2354,7 @@
           v = function (k) {
             return e ? esc(e[k]) : "";
           };
-        var h = sellPanel();
+        var h = bikeTotalsHTML() + bikeReport() + sellPanel();
         h +=
           "<h2>" +
           BI("search") +
@@ -2397,7 +2459,7 @@
               : "") +
             "</div></form>";
         }
-        h += bikeReport() + bikeSalesTable();
+        h += bikeSalesTable();
         return h;
       }
 
@@ -2597,14 +2659,47 @@
       }
 
       /* Products / Stock View */
+      function totalsStrip(items) {
+        return (
+          '<div class="tot-strip">' +
+          items
+            .map(function (i) {
+              return '<div class="tot' + (i[2] ? " " + i[2] : "") + '"><b>' + i[1] + "</b><span>" + i[0] + "</span></div>";
+            })
+            .join("") +
+          "</div>"
+        );
+      }
+      function partsTotalsHTML() {
+        var units = 0, low = 0, out = 0, val = 0;
+        S.products.forEach(function (p) {
+          var st = stockOf(p.id), lw = +p.low || 0;
+          units += Math.max(0, st);
+          val += Math.max(0, st) * (+p.cost || 0);
+          if (st <= 0) out++;
+          else if (st <= lw) low++;
+        });
+        var items = [["Part types", S.products.length], ["Units in stock", units, "t-g"], ["Low", low, "t-y"], ["Out", out, "t-r"]];
+        if (adm()) items.push(["Stock value (cost)", money(val)]);
+        return totalsStrip(items);
+      }
+      function bikeTotalsHTML() {
+        var sold = 0, cred = 0;
+        S.bikes.forEach(function (b) {
+          if (b.status === "Sold") sold++;
+          else if (bikeCredit(b)) cred++;
+        });
+        return totalsStrip([
+          ["Total bikes", S.bikes.length],
+          ["Available", S.bikes.length - sold - cred, "t-g"],
+          ["On credit", cred, "t-y"],
+          ["Sold", sold, "t-r"],
+        ]);
+      }
+
       function productTable() {
         var a = adm(),
-          val = 0,
           q = S.pq;
-        S.products.forEach(function (p) {
-          var st = stockOf(p.id);
-          val += Math.max(0, st) * (+p.cost || 0);
-        });
         var filtered = S.products.filter(function (p) {
           if (q && !match(p.name, q)) return false;
           var st = stockOf(p.id),
@@ -2621,132 +2716,47 @@
           .map(function (p) {
             var st = stockOf(p.id),
               held = heldQty(p.id),
-              spk =
-                p.name +
-                ". Price " +
-                money(p.sell) +
-                ". " +
-                (st <= 0 ? "Out of stock" : st + " in stock");
+              ed = a && S.editP === p.id,
+              spk = p.name + ". Price " + money(p.sell) + ". " + (st <= 0 ? "Out of stock" : st + " in stock");
             var pcell =
               '<div class="pcell">' +
-              (p.img
-                ? '<img class="thumb" src="' + p.img + '" alt="">'
-                : '<div class="thumb-ph">' + BI("gear-fill") + "</div>") +
-              "<span>" +
-              esc(p.name) +
-              '</span><button type="button" class="spk" data-spk="' +
-              esc(spk) +
-              '" aria-label="Hear product">' +
-              BI("volume-up-fill") +
-              "</button></div>";
-            var stk =
-              '<td class="n" data-label="In stock">' +
-              stockBadge(st, p.low) +
-              (held
-                ? '<br><small class="note">incl. ' + held + " unpaid</small>"
-                : "") +
-              "</td>";
-            if (!a)
-              return (
-                '<tr><td class="pname">' +
-                pcell +
-                '</td><td class="n" data-label="Price"><b>' +
-                money(p.sell) +
-                "</b></td>" +
-                stk +
-                "</tr>"
-              );
-            var ed = S.editP === p.id;
-            var inp = function (f, l) {
-              if (!ed)
-                return (
-                  '<td class="n" data-label="' +
-                  l +
-                  '">' +
-                  money(p[f]) +
-                  "</td>"
-                );
-              return (
-                '<td class="n" data-label="' +
-                l +
-                '"><input class="sm" type="text" data-m="1" inputmode="decimal" value="' +
-                fmtNumStr(+p[f] || 0) +
-                '" data-pf="' +
-                f +
-                '" data-pid="' +
-                p.id +
-                '"></td>'
-              );
+              (p.img ? '<img class="thumb" src="' + p.img + '" alt="">' : '<div class="thumb-ph">' + BI("gear-fill") + "</div>") +
+              "<span>" + esc(p.name) + '</span><button type="button" class="spk" data-spk="' + esc(spk) + '" aria-label="Hear product">' + BI("volume-up-fill") + "</button></div>";
+            var stk = '<td class="n">' + stockBadge(st, p.low) + (held ? '<small class="held">+' + held + " unpaid</small>" : "") + "</td>";
+            if (!a) return '<tr><td class="pname">' + pcell + '</td><td class="n"><b>' + money(p.sell) + "</b></td>" + stk + "</tr>";
+            var fld = function (f, l) {
+              return "<label>" + l + '<input class="sm" type="text" data-m="1" inputmode="decimal" value="' + fmtNumStr(+p[f] || 0) + '" data-pf="' + f + '" data-pid="' + p.id + '"></label>';
             };
-            return (
-              '<tr><td class="pname">' +
-              (ed
-                ? '<div style="display:flex;flex-direction:column;gap:6px"><input type="text" value="' +
-                esc(p.name) +
-                '" data-pf="name" data-pid="' +
-                p.id +
-                '" style="min-height:38px;padding:6px 8px;font-weight:700"><label class="btn sm-btn" style="cursor:pointer;align-self:flex-start">' +
-                BI("camera-fill") +
-                ' Photo<input type="file" data-pimg="' +
-                p.id +
-                '" accept="image/*" hidden></label></div>'
-                : pcell) +
-              "</td>" +
-              inp("sell", "Selling price") +
-              inp("cost", "Buying cost") +
-              inp("open", "Opening stock") +
-              inp("low", "Warn at") +
-              stk +
-              '<td class="n" data-label="Value">' +
-              money(Math.max(0, st) * (+p.cost || 0)) +
-              '</td><td class="acts"><button class="btn pri sm-btn" data-restock="' +
-              p.id +
-              '">' +
-              BI("plus-circle-fill") +
-              ' Add Stock</button> <button class="btn sm-btn' +
-              (ed ? " pri" : "") +
-              '" data-pe="' +
-              p.id +
-              '">' +
-              (ed ? BI("check-lg") + " Done" : BI("pencil-square")) +
-              '</button> <button class="x" data-px="' +
-              p.id +
-              '" aria-label="Delete product">' +
-              BI("trash3") +
-              "</button></td></tr>"
-            );
+            var priceCell = ed
+              ? '<td class="n"><input class="sm" type="text" data-m="1" inputmode="decimal" value="' + fmtNumStr(+p.sell || 0) + '" data-pf="sell" data-pid="' + p.id + '"></td>'
+              : '<td class="n"><b>' + money(p.sell) + "</b></td>";
+            var row =
+              '<tr class="' + (ed ? "editing" : "") + '"><td class="pname">' + pcell + "</td>" + priceCell +
+              '<td class="n hs">' + money(p.cost) + "</td>" + stk +
+              '<td class="n hs">' + money(Math.max(0, st) * (+p.cost || 0)) + "</td>" +
+              '<td class="acts"><button class="btn pri sm-btn" data-restock="' + p.id + '" aria-label="Add stock">' + BI("plus-circle-fill") + '<span class="lbl"> Stock</span></button> ' +
+              '<button class="btn sm-btn' + (ed ? " pri" : "") + '" data-pe="' + p.id + '" aria-label="' + (ed ? "Done" : "Edit") + '">' + BI(ed ? "check-lg" : "pencil-square") + "</button> " +
+              '<button class="x" data-px="' + p.id + '" aria-label="Delete product">' + BI("trash3") + "</button></td></tr>";
+            if (ed)
+              row +=
+                '<tr class="editrow"><td colspan="6"><div class="editgrid"><label>Name<input type="text" value="' + esc(p.name) + '" data-pf="name" data-pid="' + p.id + '"></label>' +
+                fld("cost", "Buying cost") + fld("open", "Opening stock") + fld("low", "Warn at") +
+                '<label class="btn sm-btn" style="cursor:pointer">' + BI("camera-fill") + ' Photo<input type="file" data-pimg="' + p.id + '" accept="image/*" hidden></label></div></td></tr>';
+            return row;
           })
           .join("");
-
         return (
-          (q
-            ? '<p class="note">' +
-            filtered.length +
-            " of " +
-            S.products.length +
-            " parts match.</p>"
-            : "") +
-          '<div class="wrap"><table class="plist stack"><thead><tr><th>Part</th><th class="n">Price</th>' +
-          (a
-            ? '<th class="n">Cost</th><th class="n">Opening</th><th class="n">Warn at</th>'
-            : "") +
+          (q ? '<p class="note">' + filtered.length + " of " + S.products.length + " parts match.</p>" : "") +
+          '<div class="wrap"><table class="plist ledger"><thead><tr><th>Part</th><th class="n">Price</th>' +
+          (a ? '<th class="n hs">Cost</th>' : "") +
           '<th class="n">Stock</th>' +
-          (a ? '<th class="n">Value</th><th></th>' : "") +
+          (a ? '<th class="n hs">Value</th><th></th>' : "") +
           "</tr></thead><tbody>" +
           (rows ||
-            '<tr><td colspan="8" class="empty">' +
-            (S.products.length
-              ? "No part matches this filter."
-              : "No parts yet." +
-              (a ? " Add your first part above." : "")) +
-            "</td></tr>") +
-          "</tbody>" +
-          (a
-            ? '<tfoot><tr><td colspan="6">Total stock value (at cost)</td><td class="n">' +
-            money(val) +
-            "</td><td></td></tr></tfoot>"
-            : "") +
-          "</table></div>"
+            '<tr><td colspan="6" class="empty">' +
+              (S.products.length ? "No part matches this filter." : "No parts yet." + (a ? " Add your first part above." : "")) +
+              "</td></tr>") +
+          "</tbody></table></div>"
         );
       }
 
@@ -2784,6 +2794,7 @@
             BI("plus-circle-fill") +
             " Add New Part</button></div></form>";
         }
+        h += partsTotalsHTML();
         h +=
           "<h2>" +
           BI("box-seam-fill") +
@@ -2828,7 +2839,7 @@
           productTable() +
           "</div>" +
           (a
-            ? '<p class="note">Tap <b>Add Stock</b> on any part whenever new stock arrives. Stock = Opening + Added Stock − Paid Sales.</p>'
+            ? '<p class="note">Tap <b>+ Stock</b> on any part whenever new stock arrives. Stock = Opening + Added Stock − Paid Sales.</p>'
             : "")
         );
       }
@@ -3916,6 +3927,11 @@
           );
         };
         var h = "<h2>" + BI("exclamation-triangle-fill") + " Stock alerts</h2>";
+        if (a && (d.out.length || d.low.length))
+          h +=
+            '<div class="bar"><button type="button" class="btn pri" id="dl-reorder">' +
+            BI("file-earmark-spreadsheet") +
+            ' Download restock list (Excel)</button><span class="note" id="dl-reorder-msg">Suggested order: enough to reach 3 times the warning level, at least 5 above it. Edit the numbers in Excel.</span></div>';
         h +=
           d.out.length || d.low.length
             ? '<div class="wrap"><table style="min-width:0"><thead><tr><th>Part</th><th class="n">Left</th><th class="n">Warn at</th><th>Status</th>' +
@@ -5389,6 +5405,28 @@
           ],
         },
       };
+      DLT.reorder = {
+        title: "Restock list",
+        rows: function () {
+          var d = alertData();
+          return d.out.concat(d.low).map(function (x) {
+            var warn = +x.p.low || 0,
+              target = Math.max(warn * 3, warn + 5),
+              have = Math.max(0, x.st);
+            return { p: x.p, st: x.st, out: x.st <= 0, sug: Math.max(1, target - have) };
+          });
+        },
+        cols: [
+          ["name", "Part", function (r) { return r.p.name; }],
+          ["status", "Status", function (r) { return r.out ? "Finished" : "Low"; }],
+          ["stock", "In stock", function (r) { return r.st; }],
+          ["low", "Warn at", function (r) { return +r.p.low || 0; }],
+          ["sug", "Suggested order", function (r) { return r.sug; }],
+          ["cost", "Buying cost each", function (r) { return +r.p.cost || 0; }],
+          ["est", "Estimated cost", function (r) { return r.sug * (+r.p.cost || 0); }],
+          ["sell", "Selling price", function (r) { return +r.p.sell || 0; }],
+        ],
+      };
       var DLS = (function () {
         var s;
         try {
@@ -5529,7 +5567,7 @@
         if (!out.length) return "Tick at least one table and one column.";
         var fmt = DLS.fmt,
           stamp = ymd(new Date()),
-          pre = only === "products" ? "ledger-stock-" : "ledger-";
+          pre = only === "products" ? "ledger-stock-" : only === "reorder" ? "restock-list-" : "ledger-";
         if (fmt === "xlsx" && !window.XLSX) {
           fmt = "csv";
           msg = "Offline mode: downloaded CSV instead. ";
@@ -5725,6 +5763,214 @@
       document.addEventListener("keydown", function (e) {
         if (e.key === "Escape") closeModal();
       });
+
+      /* Correct a stock addition that was entered wrongly, and the restock list download */
+      function edRsOpen(id) {
+        var en = S.entries.find(function (x) { return String(x.id) === String(id) && x.type === "Restock"; });
+        if (!en) return;
+        S.edRs = en.id;
+        var p = prodOf(en.productId);
+        document.getElementById("edrs-sub").textContent = (p ? p.name : en.item) + " · added " + en.date;
+        document.getElementById("edrs-q").value = fmtNumStr(+en.qty || 0);
+        document.getElementById("edrs-c").value = fmtNumStr(+en.price || 0);
+        document.getElementById("edrs-n").value = en.note || "";
+        document.getElementById("edrs-msg").textContent = "";
+        document.getElementById("edrs").classList.add("open");
+      }
+      function edRsClose() {
+        S.edRs = null;
+        document.getElementById("edrs").classList.remove("open");
+      }
+      function edRsSave() {
+        var msg = document.getElementById("edrs-msg"),
+          en = S.entries.find(function (x) { return String(x.id) === String(S.edRs); });
+        if (!en) { edRsClose(); return; }
+        var q = rawNum(document.getElementById("edrs-q").value),
+          c = rawNum(document.getElementById("edrs-c").value);
+        if (!(q > 0)) { msg.textContent = "Enter how many were added."; return; }
+        if (!(c >= 0)) { msg.textContent = "Enter the buying cost each."; return; }
+        var pp = en.productId ? prodOf(en.productId) : null,
+          oq = +en.qty || 0,
+          oc = +en.price || 0,
+          stNow = pp ? stockOf(pp.id) : 0,
+          stNew = stNow + (q - oq);
+        if (pp && stNew < 0) {
+          msg.textContent = "That would leave stock at " + stNew + ". More than that has already been sold, so check the number.";
+          return;
+        }
+        if (pp) {
+          /* keep the part's average buying cost consistent: stock value moves by the corrected purchase amount */
+          var val = Math.max(0, stNow) * (+pp.cost || 0),
+            dv = q * c - oq * oc;
+          if (stNew > 0) pp.cost = Math.max(0, Math.round((val + dv) / stNew));
+          saveP();
+          cp("products", pp);
+        }
+        en.qty = q;
+        en.price = c;
+        en.note = cleanText(document.getElementById("edrs-n").value, 150);
+        en.ed = ymd(new Date());
+        cp("entries", en);
+        save();
+        edRsClose();
+        render();
+        showToast("Stock addition corrected", null, 2500);
+      }
+      document.addEventListener("click", function (e) {
+        var t = e.target;
+        if (!t || !t.closest) return;
+        var eb = t.closest("[data-edrs]");
+        if (eb) { edRsOpen(eb.dataset.edrs); return; }
+        if (t.closest("#edrs-yes")) { edRsSave(); return; }
+        if (t.closest("#edrs-no") || t.id === "edrs") { edRsClose(); return; }
+        if (t.closest("#dl-reorder")) {
+          var m = document.getElementById("dl-reorder-msg");
+          runDl("reorder").then(function (r) { if (m) m.textContent = r; });
+        }
+      });
+
+      /* App lock: every phone user sets their own PIN on their own phone */
+      var LKK = "ll_applock_v1";
+      var lkOK = !!(window.crypto && window.crypto.subtle && window.TextEncoder);
+      var LK = { mode: "", buf: "", first: "", then: null, hiddenAt: 0 };
+      function lkEl(id) { return document.getElementById(id); }
+      function lkGet() { try { return JSON.parse(localStorage.getItem(LKK)); } catch (e) { return null; } }
+      function lkPut(o) { try { if (o) localStorage.setItem(LKK, JSON.stringify(o)); else localStorage.removeItem(LKK); } catch (e) { } }
+      function lkMark() { var b = lkEl("lockBtn"); if (b) b.classList.toggle("lock-on", !!lkGet()); }
+      function lkHex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ("0" + x.toString(16)).slice(-2); }).join(""); }
+      function lkSalt() { var a = new Uint8Array(16); window.crypto.getRandomValues(a); return lkHex(a); }
+      function lkHash(pin, salt) {
+        var enc = new TextEncoder();
+        return window.crypto.subtle
+          .importKey("raw", enc.encode(pin), "PBKDF2", false, ["deriveBits"])
+          .then(function (k) { return window.crypto.subtle.deriveBits({ name: "PBKDF2", salt: enc.encode(salt), iterations: 100000, hash: "SHA-256" }, k, 256); })
+          .then(lkHex);
+      }
+      function lkDots() {
+        var d = "";
+        for (var i = 0; i < Math.max(4, LK.buf.length); i++) d += '<i class="' + (i < LK.buf.length ? "on" : "") + '"></i>';
+        lkEl("lk-dots").innerHTML = d;
+      }
+      function lkDraw(msg) {
+        lkEl("lk-title").textContent = { enter: "Enter your PIN", verify: "Enter your current PIN", set1: "Choose a new PIN", set2: "Type the new PIN again" }[LK.mode] || "";
+        lkEl("lk-msg").textContent = msg || (LK.mode === "set1" ? "4 to 6 digits. Only you should know it." : "");
+        lkEl("lk-cancel").hidden = LK.mode === "enter";
+        lkEl("lk-forgot").hidden = !(LK.mode === "enter" || LK.mode === "verify");
+        lkEl("lk-forgotbox").hidden = true;
+        lkEl("lk-main").hidden = false;
+        lkDots();
+      }
+      function lkShow(mode, then, msg) {
+        LK.mode = mode; LK.buf = ""; LK.then = then || null;
+        lkEl("lkpanel").hidden = true;
+        lkEl("lockscreen").hidden = false;
+        if (mode === "enter") document.documentElement.classList.add("applocked");
+        lkDraw(msg);
+      }
+      function lkHide() {
+        lkEl("lockscreen").hidden = true;
+        LK.mode = ""; LK.buf = ""; LK.first = "";
+        document.documentElement.classList.remove("applocked");
+      }
+      function lkSubmit() {
+        var pin = LK.buf;
+        if (pin.length < 4) { lkDraw("The PIN must be 4 to 6 digits."); return; }
+        if (LK.mode === "set1") { LK.first = pin; LK.buf = ""; LK.mode = "set2"; lkDraw(); return; }
+        if (LK.mode === "set2") {
+          if (pin !== LK.first) { LK.mode = "set1"; LK.buf = ""; lkDraw("The two PINs did not match. Start again."); return; }
+          var salt = lkSalt(), prev = lkGet();
+          lkHash(pin, salt).then(function (h) {
+            lkPut({ salt: salt, hash: h, after: prev && prev.after !== undefined ? prev.after : 60, fails: 0, until: 0 });
+            lkHide(); lkMark(); showToast("App lock is on");
+          });
+          return;
+        }
+        var c = lkGet();
+        if (!c) { lkHide(); return; }
+        var wait = (c.until || 0) - Date.now();
+        if (wait > 0) { LK.buf = ""; lkDraw("Too many wrong tries. Wait " + Math.ceil(wait / 1000) + " seconds."); return; }
+        lkHash(pin, c.salt).then(function (h) {
+          if (h === c.hash) {
+            c.fails = 0; c.until = 0; lkPut(c);
+            var th = LK.then; lkHide(); if (th) th();
+            return;
+          }
+          c.fails = (c.fails || 0) + 1;
+          var msg = "Wrong PIN. " + (5 - (c.fails % 5)) + " tries left.";
+          if (c.fails % 5 === 0) {
+            var n = Math.min(Math.pow(2, c.fails / 5 - 1) * 30, 900);
+            c.until = Date.now() + n * 1000;
+            msg = "Too many wrong tries. Wait " + n + " seconds.";
+          }
+          lkPut(c); LK.buf = ""; lkDraw(msg);
+        });
+      }
+      function lkPanel() {
+        var c = lkGet(), h = '<div class="lock-box"><h2>' + BI("shield-lock-fill") + " App lock</h2>";
+        if (!lkOK) h += '<p class="note">App lock needs a secure (https) connection and is not available here.</p>';
+        else if (!c)
+          h += '<p>Set a PIN so nobody else can open the shop book on this phone. Each phone has its own PIN, and only you know it.</p><button type="button" class="btn pri big-btn" data-lk="set">' + BI("shield-lock-fill") + " Set a PIN</button>";
+        else
+          h +=
+            '<p class="note">App lock is <b>on</b> for this phone.</p><label>Lock the app<select id="lk-after">' +
+            [[0, "As soon as I leave the app"], [60, "After 1 minute away"], [300, "After 5 minutes away"], [900, "After 15 minutes away"]]
+              .map(function (o) { return '<option value="' + o[0] + '"' + ((c.after === undefined ? 60 : c.after) === o[0] ? " selected" : "") + ">" + o[1] + "</option>"; })
+              .join("") +
+            '</select></label><button type="button" class="btn big-btn" data-lk="now">Lock now</button><button type="button" class="btn big-btn" data-lk="change">Change PIN</button><button type="button" class="btn big-btn" data-lk="off">Turn off app lock</button>';
+        h += '<button type="button" class="btn big-btn" data-lk="close">Close</button></div>';
+        lkEl("lkpanel").innerHTML = h;
+        lkEl("lkpanel").hidden = false;
+      }
+      lkEl("lockBtn").onclick = lkPanel;
+      lkEl("lk-cancel").onclick = lkHide;
+      lkEl("lk-forgot").onclick = function () {
+        lkEl("lk-fmsg").textContent = window.LLCloud && window.LLCloud.logout
+          ? "You will be signed out on this phone and must sign in again with your password. Anything on this phone that has not synced yet may be lost."
+          : "This erases the shop book saved on this phone (unless you saved a backup) and removes the lock.";
+        lkEl("lk-main").hidden = true;
+        lkEl("lk-forgotbox").hidden = false;
+      };
+      lkEl("lk-back").onclick = function () { lkDraw(); };
+      lkEl("lk-reset").onclick = function () {
+        if (window.LLCloud && window.LLCloud.logout) { lkPut(null); lkHide(); lkMark(); window.LLCloud.logout(); }
+        else { clearLocal(); lkPut(null); lkHide(); location.reload(); }
+      };
+      document.addEventListener("click", function (e) {
+        var t = e.target, pad = t.closest && t.closest("[data-lkpad]");
+        if (pad) {
+          var k = pad.dataset.lkpad;
+          if (k === "OK") { lkSubmit(); return; }
+          if (k === "DEL") LK.buf = LK.buf.slice(0, -1);
+          else if (LK.buf.length < 6) LK.buf += k;
+          lkDots();
+          return;
+        }
+        var ac = t.closest && t.closest("[data-lk]");
+        if (!ac) return;
+        var a = ac.dataset.lk, c = lkGet();
+        if (a === "close") lkEl("lkpanel").hidden = true;
+        else if (a === "set") lkShow("set1");
+        else if (a === "now") { lkEl("lkpanel").hidden = true; lkShow("enter"); }
+        else if (a === "change") lkShow("verify", function () { lkShow("set1"); });
+        else if (a === "off") lkShow("verify", function () { lkPut(null); lkMark(); showToast("App lock is off"); });
+      });
+      document.addEventListener("change", function (e) {
+        if (e.target && e.target.id === "lk-after") { var c = lkGet(); if (c) { c.after = Number(e.target.value); lkPut(c); } }
+      });
+      document.addEventListener("keydown", function (e) {
+        if (lkEl("lockscreen").hidden || !LK.mode || lkEl("lk-main").hidden) return;
+        if (/^[0-9]$/.test(e.key) && LK.buf.length < 6) { LK.buf += e.key; lkDots(); }
+        else if (e.key === "Backspace") { LK.buf = LK.buf.slice(0, -1); lkDots(); }
+        else if (e.key === "Enter") lkSubmit();
+      });
+      document.addEventListener("visibilitychange", function () {
+        if (document.visibilityState === "hidden") { LK.hiddenAt = Date.now(); return; }
+        var c = lkGet();
+        if (!c || !lkOK || LK.mode === "enter" || !LK.hiddenAt) return;
+        if (Date.now() - LK.hiddenAt >= (c.after === undefined ? 60 : c.after) * 1000) lkShow("enter");
+      });
+      lkMark();
+      if (lkGet()) { if (lkOK) lkShow("enter"); else document.documentElement.classList.remove("applocked"); }
 
       document.getElementById("theme").onclick = function () {
         var r = document.documentElement,
