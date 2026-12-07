@@ -15,6 +15,21 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
 <script>try{if(localStorage.getItem("ll_applock_v1"))document.documentElement.classList.add("applocked")}catch(e){}</script>
+<style id="sell-tiles">
+.tot-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:8px 0 10px}
+.tot{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;box-shadow:var(--shadow)}
+.tot b{font:800 19px/1.2 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.tot span{font-size:12px;font-weight:600;color:var(--mut)}
+.tot.t-g{border-left-color:#16a34a}.tot.t-y{border-left-color:#facc15}.tot.t-r{border-left-color:#dc2626}
+.tot.t-b{border-left-color:#4f46e5}.tot.t-n{border-left-color:#94a3b8}
+.day-tiles .t-g b{color:var(--in)}.day-tiles .t-r b{color:var(--out)}
+.dayled td.ty b{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;color:#fff;background:#64748b}
+.dayled tr.k-sale td.ty b{background:#16a34a}
+.dayled tr.k-restock td.ty b{background:#2563eb}
+.dayled tr.k-expense td.ty b{background:#dc2626}
+.dayled tr.k-payment td.ty b,.dayled tr.k-dep td.ty b{background:#facc15;color:#422006}
+.dayled tr.k-other td.ty b{background:#7c3aed}
+</style>
 </head>
 
 <body>
@@ -1622,19 +1637,30 @@
         return t;
       }
 
-      function dayStrip(r) {
+      function dayTiles(r, list) {
         var a = adm(),
-          it = [["Sales", money(r.sales), "in"]];
+          by = r.by || {},
+          dep = 0;
+        list.forEach(function (e) {
+          if (e.dep) dep += tot(e);
+        });
+        var T = function (lab, val, cls) {
+          return '<div class="tot' + (cls ? " " + cls : "") + '"><b>' + val + "</b><span>" + lab + "</span></div>";
+        };
+        var h =
+          T("Part sales today", money(r.sales), "t-g") +
+          T("Sales made", r.count, "t-b") +
+          T("Cash", money(by["Cash"] || 0), "t-n") +
+          T("Mobile Money", money(by["Mobile Money"] || 0), "t-n");
+        if ((by["Credit"] || 0) > 0) h += T("On credit", money(by["Credit"]), "t-y");
+        if (dep > 0) h += T("Deposits taken", money(dep), "t-y");
+        if ((r.paid || 0) - dep > 0) h += T("Debtors paid", money((r.paid || 0) - dep), "t-b");
         if (a) {
-          it.push(["Out", money(r.exp), "out"]);
-          it.push(["Net", money(r.net), r.net < 0 ? "out" : ""]);
-          if (r.costKnown) it.push(["Profit", money(r.profit), ""]);
-        } else it.push(["Sales made", r.count, ""]);
-        return (
-          '<div class="mini-strip">' +
-          it.map(function (x) { return '<div class="' + x[2] + '"><small>' + x[0] + "</small><b>" + x[1] + "</b></div>"; }).join("") +
-          "</div>" + negNote(r)
-        );
+          h += T("Spent", money(r.exp), "t-r");
+          h += T("Net", money(r.net), r.net < 0 ? "t-r" : "t-g");
+          if (r.costKnown) h += T("Profit", money(r.profit), "t-b");
+        }
+        return '<div class="tot-strip day-tiles">' + h + "</div>" + negNote(r);
       }
       function dayView() {
         var full = allDay(),
@@ -1662,11 +1688,14 @@
             BI("arrow-left") +
             " Back to today</button></div>");
         h +=
-          dayStrip(r) +
+          dayTiles(r, list) +
           alertBar() +
           bkBar() +
           formHTML() +
           closeHTML(full);
+        var kindOf = function (e) {
+          return e.dep ? "dep" : { Sale: "sale", Restock: "restock", Expense: "expense", Payment: "payment" }[e.type] || "other";
+        };
         var shortType = function (e) {
           if (e.dep) return "Deposit";
           return { Sale: "Sale", Restock: "Stock", Expense: "Spent", Payment: "Pay", CreditorPayment: "Paid out", SupplierBill: "Bill" }[e.type] || e.type;
@@ -1680,7 +1709,7 @@
             pm = PAY_META[e.method] || { icon: "cash-stack", label: e.method },
             isIn = e.type === "Sale" || e.type === "Payment";
           return (
-            '<tr><td class="ty ' + (isIn ? "in" : "out") + '"><b>' + shortType(e) + "</b></td>" +
+            '<tr class="k-' + kindOf(e) + '"><td class="ty ' + (isIn ? "in" : "out") + '"><b>' + shortType(e) + "</b></td>" +
             '<td class="it" title="' + esc(e.item) + '"><b>' + esc(e.item) + "</b>" + negTag(e) + edTag(e) +
             (held ? ' <span class="tl tl-y">Unpaid</span>' : "") +
             (e.type === "Restock" && e.method === "Credit" ? ' <span class="tl tl-c">Supplier credit</span>' : "") +
