@@ -2049,3 +2049,47 @@ html.applocked body > *:not(#lockscreen):not(script) { display: none !important;
 
 /* Edited tag */
 .tl.tl-edit { background: #64748b; color: #fff; }
+
+
+/* Ledger tables everywhere (no tall cards) */
+table.ledger { min-width: 0; font-size: 13.5px; }
+table.ledger th, table.ledger td { padding: 5px 8px; border-right: 1px solid var(--line); vertical-align: middle; }
+table.ledger th:last-child, table.ledger td:last-child { border-right: 0; }
+table.ledger tbody tr { height: 36px; }
+table.ledger .tl { padding: 2px 8px; font-size: 12px; }
+table.ledger td.acts { white-space: nowrap; text-align: right; }
+table.ledger .btn.sm-btn { min-height: 32px; padding: 3px 9px; }
+table.ledger .x { min-width: 34px; min-height: 32px; }
+table.ledger td.it { white-space: normal; }
+table.ledger .pcell { gap: 7px; min-width: 110px; }
+table.ledger .thumb { width: 26px; height: 26px; border-radius: 6px; }
+table.sales.ledger { min-width: 0; }
+.dayled td.ty { font-size: 12px; white-space: nowrap; }
+.dayled td.it { max-width: 260px; }
+.dayled td.it > b { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.dayled .inote { display: none; }
+.dayled td.pc { white-space: nowrap; }
+.dayled td.nt { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 560px) {
+  table.ledger .hs, table.ledger .lbl { display: none; }
+  .dayled td.it { max-width: 34vw; }
+  .dayled .inote { display: block; color: var(--mut); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+.ledhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 6px 2px; }
+.ledhead span { color: var(--mut); font-size: 13px; }
+
+/* Less scrolling on the Sell tab */
+.mini-strip { display: flex; gap: 6px; margin: 4px 0 10px; }
+.mini-strip > div { flex: 1 1 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 5px 9px; min-width: 0; }
+.mini-strip small { display: block; color: var(--mut); font-size: 11px; line-height: 1.2; }
+.mini-strip b { font-size: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mini-strip .in b { color: var(--in); }
+.mini-strip .out b { color: var(--out); }
+.form { gap: 8px; padding: 10px; margin-bottom: 10px; }
+.live-total { padding: 6px 12px; }
+.live-total strong { font-size: 20px; }
+.pay-btn { flex-direction: row; min-height: 44px; padding: 6px 8px; gap: 8px; border-width: 2px; }
+details.more { margin: 12px 0; }
+details.more > summary { cursor: pointer; font-weight: 700; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.dep-box { margin-top: 8px; padding: 10px; border: 1.5px dashed var(--line); border-radius: 12px; }
+.dep-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; }

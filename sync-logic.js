@@ -44,7 +44,7 @@ export function writesFor(col, o, role) {
         w.push(["costs/e" + id, { id: "e" + id, price: +o.price || 0 }]);
       }
     } else if (o.type === "Sale" || o.type === "Payment") {
-      if (!admin && o.type !== "Sale") return w;
+      if (!admin && !(o.type === "Sale" || (o.type === "Payment" && o.dep))) return w;
       w.push(["entries/" + id, strip(o, ["cost"])]);
       if (admin && +o.cost) w.push(["costs/e" + id, { id: "e" + id, cost: +o.cost }]);
     }

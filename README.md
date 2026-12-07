@@ -14,3 +14,7 @@ There are no staff records to create and nothing to approve. The email you sign 
 
 ## App lock (PIN)
 Each person can set a 4 to 6 digit PIN on their own phone with the shield button at the top. The PIN is stored only on that phone, never in Firebase, so nobody else (not even the admin) can see it. "Forgot PIN" signs the person out so they log in again with their password. It keeps casual snoopers out; it is not a replacement for the Firebase login.
+
+
+## Credit deposit
+A credit sale can start with a deposit (cash or Mobile Money). The deposit is saved as the customer's first payment. Attendants may record a deposit only together with a credit sale; all other debtor payments stay with the owner. The day-close count is the check: every deposit counts as money received, so the cash you count must match.

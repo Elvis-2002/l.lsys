@@ -660,6 +660,7 @@
           note: cleanText(e.note, 150),
         };
         if (typeof e.ed === "string" && /^\d{4}-\d{2}-\d{2}$/.test(e.ed)) out.ed = e.ed;
+        if (e.dep && type === "Payment") out.dep = 1;
         var lp = safeNum(e.list, 0, 1e9, 0);
         if (lp > 0 && type === "Sale") out.list = lp;
         if (e.void) {
@@ -1215,6 +1216,14 @@
       function edTag(e) {
         return e && e.ed ? ' <span class="tl tl-edit">Edited</span>' : "";
       }
+      function depHTML(id, grp, sel) {
+        return (
+          '<div class="dep-box"><label>' + BI("cash-coin") + ' Deposit paid now (optional)<input id="' + id + '" type="text" data-m="1" inputmode="decimal" placeholder="0" autocomplete="off"></label>' +
+          '<div class="note" style="margin:8px 0 4px">Deposit paid with</div>' +
+          payButtonsHTML(CMETH, sel || "Cash", grp) +
+          '<p class="note" style="margin:6px 0 0">The customer owes the rest. The deposit is saved as their first payment.</p></div>'
+        );
+      }
       function negTag(e) {
         if (!e || e.type !== "Sale" || !(+e.list > 0) || +e.price === +e.list) return "";
         var d = +e.list - +e.price;
@@ -1416,7 +1425,7 @@
               : "Optional note") +
           '" autocomplete="off"></label>' +
           (isDebtorCredit
-            ? creditChipsHTML("nt")
+            ? creditChipsHTML("nt") + depHTML("dep", "dm", S.form.depm)
             : isSupplierCredit
               ? supplierChipsHTML("nt")
               : "") +
@@ -1539,7 +1548,7 @@
           BI("calculator-fill") +
           " Close the day: count the money</span><span>" +
           dlabel(S.date) +
-          '</span></summary><div class="wrap"><table class="stack" style="min-width:0"><thead><tr><th>Paid with</th><th class="n">Should have</th><th class="n">You counted</th><th class="n">Result</th></tr></thead><tbody>' +
+          '</span></summary><div class="wrap"><table class="ledger" style="min-width:0"><thead><tr><th>Paid with</th><th class="n">Should have</th><th class="n">You counted</th><th class="n">Result</th></tr></thead><tbody>' +
           rows +
           '</tbody></table></div><p class="note">Includes bike sales and supplier payments. Credit sales today: <b>' +
           money(c.credit) +
@@ -1613,6 +1622,20 @@
         return t;
       }
 
+      function dayStrip(r) {
+        var a = adm(),
+          it = [["Sales", money(r.sales), "in"]];
+        if (a) {
+          it.push(["Out", money(r.exp), "out"]);
+          it.push(["Net", money(r.net), r.net < 0 ? "out" : ""]);
+          if (r.costKnown) it.push(["Profit", money(r.profit), ""]);
+        } else it.push(["Sales made", r.count, ""]);
+        return (
+          '<div class="mini-strip">' +
+          it.map(function (x) { return '<div class="' + x[2] + '"><small>' + x[0] + "</small><b>" + x[1] + "</b></div>"; }).join("") +
+          "</div>" + negNote(r)
+        );
+      }
       function dayView() {
         var full = allDay(),
           list = full
@@ -1639,114 +1662,55 @@
             BI("arrow-left") +
             " Back to today</button></div>");
         h +=
-          stats(r, true) +
+          dayStrip(r) +
           alertBar() +
           bkBar() +
           formHTML() +
           closeHTML(full);
+        var shortType = function (e) {
+          if (e.dep) return "Deposit";
+          return { Sale: "Sale", Restock: "Stock", Expense: "Spent", Payment: "Pay", CreditorPayment: "Paid out", SupplierBill: "Bill" }[e.type] || e.type;
+        };
         var head =
-          '<thead><tr><th>Type</th><th>Item</th><th class="n">Qty</th><th class="n">Price</th><th class="n">Total</th><th>Paid with</th><th>Note</th>' +
-          (a ? "<th>By</th>" : "") +
+          '<thead><tr><th>Type</th><th>Item</th><th class="n">Qty</th><th class="n hs">Price</th><th class="n">Total</th><th>Pay</th><th class="hs">Note</th>' +
+          (a ? '<th class="hs">By</th>' : "") +
           "<th></th></tr></thead>";
         var rowOf = function (e) {
           var held = onCredit(e),
             pm = PAY_META[e.method] || { icon: "cash-stack", label: e.method },
             isIn = e.type === "Sale" || e.type === "Payment";
           return (
-            '<tr><td data-label="Type" class="' +
-            (isIn ? "in" : "out") +
-            '"><b>' +
-            typeLabel(e.type) +
-            "</b>" +
+            '<tr><td class="ty ' + (isIn ? "in" : "out") + '"><b>' + shortType(e) + "</b></td>" +
+            '<td class="it" title="' + esc(e.item) + '"><b>' + esc(e.item) + "</b>" + negTag(e) + edTag(e) +
             (held ? ' <span class="tl tl-y">Unpaid</span>' : "") +
-            (e.type === "Restock" && e.method === "Credit"
-              ? ' <span class="tl tl-c">Supplier credit</span>'
-              : "") +
-            '</td><td data-label="Item" title="' +
-            esc(e.item) +
-            '"><b>' +
-            esc(e.item) +
-            '</b>' +
-            negTag(e) +
-            edTag(e) +
-            '</td><td class="n" data-label="Qty">' +
-            e.qty +
-            '</td><td class="n" data-label="Price">' +
-            money(e.price) +
-            '</td><td class="n" data-label="Total"><b>' +
-            money(tot(e)) +
-            '</b></td><td data-label="Paid with">' +
-            BI(pm.icon) +
-            " " +
-            esc(pm.label) +
-            '</td><td data-label="Note" title="' +
-            esc(e.note) +
-            '">' +
-            esc(e.note) +
+            (e.type === "Restock" && e.method === "Credit" ? ' <span class="tl tl-c">Supplier credit</span>' : "") +
+            (e.note ? '<small class="inote">' + esc(e.note) + "</small>" : "") +
             "</td>" +
-            (a ? '<td data-label="By">' + esc(e.by || "") + "</td>" : "") +
+            '<td class="n">' + e.qty + "</td>" +
+            '<td class="n hs">' + money(e.price) + "</td>" +
+            '<td class="n"><b>' + money(tot(e)) + "</b></td>" +
+            '<td class="pc" title="' + esc(pm.label) + '">' + BI(pm.icon) + '<span class="hs"> ' + esc(pm.label) + "</span></td>" +
+            '<td class="hs nt" title="' + esc(e.note) + '">' + esc(e.note) + "</td>" +
+            (a ? '<td class="hs">' + esc(e.by || "") + "</td>" : "") +
             '<td class="acts">' +
             (e.type === "Sale"
-              ? '<button class="btn sm-btn icon-btn" data-share="' +
-              e.id +
-              '" title="Share receipt" aria-label="Share receipt">' +
-              BI("share-fill") +
-              "</button>"
+              ? '<button class="btn sm-btn icon-btn" data-share="' + e.id + '" title="Share receipt" aria-label="Share receipt">' + BI("share-fill") + "</button>"
               : "") +
             (a && e.type === "Restock"
-              ? '<button class="btn sm-btn icon-btn" data-edrs="' +
-              e.id +
-              '" title="Correct this stock addition" aria-label="Correct this stock addition">' +
-              BI("pencil-square") +
-              "</button> "
+              ? ' <button class="btn sm-btn icon-btn" data-edrs="' + e.id + '" title="Correct this stock addition" aria-label="Correct this stock addition">' + BI("pencil-square") + "</button>"
               : "") +
-            (a
-              ? '<button class="x" data-x="' +
-              e.id +
-              '" aria-label="Void entry" title="Void this entry">' +
-              BI("trash3") +
-              "</button>"
-              : "") +
+            (a ? ' <button class="x" data-x="' + e.id + '" aria-label="Void entry" title="Void this entry">' + BI("trash3") + "</button>" : "") +
             "</td></tr>"
           );
         };
-        var grp = function (ico, title, arr, m2) {
-          if (!arr.length) return "";
-          return (
-            "<h2>" +
-            BI(ico) +
-            " " +
-            title +
-            ' <small class="note">(' +
-            arr.length +
-            (m2 !== undefined ? " · " + money(m2) : "") +
-            ')</small></h2><div class="wrap"><table class="sales stack">' +
-            head +
-            "<tbody>" +
-            arr.map(rowOf).join("") +
-            "</tbody></table></div>"
-          );
-        };
-        var sp = list.filter(function (e) {
-          return e.type === "Sale";
-        }),
-          ot = list.filter(function (e) {
-            return e.type !== "Sale";
-          });
         if (!list.length)
           h +=
-            '<div class="wrap"><div class="empty">No entries yet for ' +
-            dlabel(S.date) +
-            ". Search for a part above to record a sale.</div></div>";
+            '<div class="wrap"><div class="empty">No entries yet for ' + dlabel(S.date) + ". Search for a part above to record a sale.</div></div>";
         else
           h +=
-            grp("gear-fill", "Today’s part sales", sp, r.sales) +
-            grp(
-              "arrow-left-right",
-              a ? "Stock added, expenses & payments" : "Other",
-              ot,
-            );
-        return h + extras(r) + earlierDays();
+            '<div class="ledhead"><b>' + BI("table") + " Daily ledger</b><span>" + list.length + " entr" + (list.length === 1 ? "y" : "ies") + " · part sales " + money(r.sales) + "</span></div>" +
+            '<div class="wrap"><table class="sales ledger dayled">' + head + "<tbody>" + list.map(rowOf).join("") + "</tbody></table></div>";
+        return h + '<details class="more"><summary>' + BI("graph-up") + " Totals by payment, best sellers &amp; earlier days</summary>" + extras(r) + earlierDays() + "</details>";
       }
 
       /* Week & Month Reports */
@@ -1874,18 +1838,14 @@
         var list = S.bikes
           .filter(function (b) {
             return (
-              (S.bf === "All" ||
-                (S.bf === "Sold") === (b.status === "Sold")) &&
+              (S.bf === "All" || (S.bf === "Sold") === (b.status === "Sold")) &&
               (!q || match(bikeText(b), q))
             );
           })
           .sort(function (x, y) {
             return (
-              (String(y.tag).toLowerCase() === q) -
-              (String(x.tag).toLowerCase() === q) ||
-              String(x.tag).localeCompare(String(y.tag), undefined, {
-                numeric: true,
-              })
+              (String(y.tag).toLowerCase() === q) - (String(x.tag).toLowerCase() === q) ||
+              String(x.tag).localeCompare(String(y.tag), undefined, { numeric: true })
             );
           });
         if (!list.length)
@@ -1896,86 +1856,44 @@
               : "No bikes yet." + (a ? " Add the first bike below." : "")) +
             "</div>"
           );
-        return list
+        var rows = list
           .map(function (b) {
             var sold = b.status === "Sold",
               bc = bikeCredit(b);
-            var spk =
-              "Bike tag " +
-              b.tag +
-              ". " +
-              (b.brand || "Bicycle") +
-              " " +
-              (b.color || "") +
-              " " +
-              (b.size || "") +
-              ". Price " +
-              money(b.sell) +
-              ". " +
-              (sold ? "Sold" : bc ? "On credit" : "Available");
+            var badge = sold
+              ? '<span class="tl tl-r"><span class="tl-dot"></span>Sold</span>'
+              : bc
+                ? '<span class="tl tl-y"><span class="tl-dot"></span>On credit</span>'
+                : '<span class="tl tl-g"><span class="tl-dot"></span>Available</span>';
+            var sub = [b.note ? esc(b.note) : "", bc ? "Credit: " + esc(bc.note) : "", sold && b.soldDate ? "Sold " + esc(b.soldDate) : ""]
+              .filter(Boolean)
+              .join(" · ");
             return (
-              '<div class="bike' +
-              (b.img ? " has-img" : "") +
-              '"><div class="bt">#' +
-              esc(b.tag) +
-              "</div>" +
-              (safeImg(b.img)
-                ? '<img class="thumb-lg" src="' + safeImg(b.img) + '" alt="">'
-                : "") +
-              '<div class="bd"><b>' +
-              esc(b.brand || "Bicycle") +
-              "</b><span>" +
-              colorDot(b.color) +
-              esc(b.color || "–") +
-              "</span><span>Size: " +
-              esc(b.size || "–") +
-              '</span><span class="bprice">' +
-              BI("cash") +
-              " " +
-              money(b.sell) +
-              "</span>" +
-              (a && b.cost
-                ? "<span>Cost: " + money(b.cost) + "</span>"
-                : "") +
-              (b.note ? "<span>" + esc(b.note) + "</span>" : "") +
-              (sold && b.soldDate
-                ? "<span>Sold " + esc(b.soldDate) + "</span>"
-                : "") +
-              "<div>" +
-              (sold
-                ? '<span class="tl tl-r"><span class="tl-dot"></span>Sold</span>'
-                : bc
-                  ? '<span class="tl tl-y"><span class="tl-dot"></span>On credit · ' +
-                  esc(bc.note) +
-                  "</span>"
-                  : '<span class="tl tl-g"><span class="tl-dot"></span>Available</span>') +
-              '</div></div><div class="bk"><button type="button" class="spk" data-spk="' +
-              esc(spk) +
-              '" aria-label="Hear bike details">' +
-              BI("volume-up-fill") +
-              "</button>" +
+              '<tr><td class="n"><b>#' + esc(b.tag) + "</b></td>" +
+              '<td class="it"><div class="pcell">' +
+              (safeImg(b.img) ? '<img class="thumb" src="' + safeImg(b.img) + '" alt="">' : "") +
+              "<span><b>" + esc(b.brand || "Bicycle") + "</b> " + colorDot(b.color) + esc(b.color || "") + (b.size ? " · " + esc(b.size) : "") +
+              (sub ? '<br><small class="note">' + sub + "</small>" : "") +
+              "</span></div></td>" +
+              '<td class="n"><b>' + money(b.sell) + "</b></td>" +
+              (a ? '<td class="n hs">' + (b.cost ? money(b.cost) : "") + "</td>" : "") +
+              "<td>" + badge + "</td>" +
+              '<td class="acts">' +
               (sold || bc
                 ? ""
-                : '<button class="btn save-go" style="min-height:44px;font-size:15px;padding:8px 16px" data-sell="' +
-                b.id +
-                '">' +
-                BI("cart-check-fill") +
-                " Sell</button>") +
+                : '<button class="btn save-go sm-btn" data-sell="' + b.id + '">' + BI("cart-check-fill") + '<span class="lbl"> Sell</span></button> ') +
               (a && !sold && !bc
-                ? '<button class="btn sm-btn" data-be="' +
-                b.id +
-                '">' +
-                BI("pencil-square") +
-                ' Edit</button><button class="btn sm-btn" data-bx="' +
-                b.id +
-                '">' +
-                BI("trash3") +
-                "</button>"
+                ? '<button class="btn sm-btn icon-btn" data-be="' + b.id + '" aria-label="Edit bike">' + BI("pencil-square") + '</button> <button class="x" data-bx="' + b.id + '" aria-label="Remove bike">' + BI("trash3") + "</button>"
                 : "") +
-              "</div></div>"
+              "</td></tr>"
             );
           })
           .join("");
+        return (
+          '<div class="wrap"><table class="ledger bltab"><thead><tr><th class="n">Tag</th><th>Bike</th><th class="n">Price</th>' +
+          (a ? '<th class="n hs">Cost</th>' : "") +
+          "<th>Status</th><th></th></tr></thead><tbody>" + rows + "</tbody></table></div>"
+        );
       }
 
       function bikeSalesList(f) {
@@ -2084,7 +2002,7 @@
             : "") +
           "</div>";
         h +=
-          '<div class="wrap"><table class="sales stack"><thead><tr><th>Bike</th><th class="n">Price</th>' +
+          '<div class="wrap"><table class="sales ledger"><thead><tr><th>Bike</th><th class="n">Price</th>' +
           (a ? '<th class="n">Cost</th><th class="n">Profit</th>' : "") +
           "<th>Paid with</th><th>Customer</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>";
         if (!list.length)
@@ -2240,7 +2158,7 @@
             " Customer name (Debtor — required)"
             : "Customer name (optional)") +
           '<input id="bsn" autocomplete="off" placeholder="Customer name"></label>' +
-          (isCredit ? creditChipsHTML("bsn") : "") +
+          (isCredit ? creditChipsHTML("bsn") + depHTML("bdep", "bdm", S.sellDepm) : "") +
           "</div>" +
           '<div class="s4"><button class="btn save-go big-btn" id="bsok">' +
           BI("check-circle-fill") +
@@ -2282,6 +2200,19 @@
           });
           return;
         }
+        var bdep = 0;
+        if (method === "Credit") {
+          bdep = safeNum(g("bdep"), 0, 1e9, 0);
+          if (bdep > 0 && bdep >= price) {
+            showModal({
+              icon: "cash-coin",
+              title: "Deposit is the full amount",
+              msg: "The deposit covers the whole price. Choose Cash or Mobile Money instead of Credit.",
+              okText: "OK",
+            });
+            return;
+          }
+        }
         flushPending();
         var prevBike = {
           status: b.status,
@@ -2305,6 +2236,11 @@
         if (+b.sell > 0) en.list = +b.sell;
         S.entries.push(en);
         CS = null;
+        var bdp = null;
+        if (method === "Credit" && bdep > 0) {
+          bdp = { id: newId(), by: en.by, date: date, type: "Payment", item: note, productId: "", bikeId: "", qty: 1, price: bdep, cost: 0, method: safeMethod(S.sellDepm, false), note: "Deposit", dep: 1 };
+          S.entries.push(bdp);
+        }
         if (method === "Credit") {
           b.saleId = en.id;
         } else {
@@ -2316,6 +2252,7 @@
         save();
         S.sellBike = null;
         S.sellMethod = "Cash";
+        S.sellDepm = "Cash";
         render();
         beep(true);
         speak("Bike " + b.tag + " saved. " + money(price) + " " + method, false);
@@ -2323,6 +2260,7 @@
         var doFlush = function () {
           cp("entries", en);
           cp("bikes", b);
+          if (bdp) cp("entries", bdp);
         };
         var doUndo = function () {
           if (pendingAction && pendingAction.id === en.id) {
@@ -2330,7 +2268,7 @@
             pendingAction = null;
           }
           S.entries = S.entries.filter(function (x) {
-            return x.id !== en.id;
+            return x.id !== en.id && !(bdp && x.id === bdp.id);
           });
           b.status = prevBike.status;
           b.soldDate = prevBike.soldDate;
@@ -2345,7 +2283,7 @@
           flush: doFlush,
           timer: setTimeout(flushPending, 5500),
         };
-        showToast("Bike #" + b.tag + " sold · " + money(price), doUndo, 5500);
+        showToast("Bike #" + b.tag + " sold · " + money(price) + (bdp ? " · deposit " + money(bdp.price) : ""), doUndo, 5500);
       }
 
       function bikesView() {
@@ -2354,7 +2292,7 @@
           v = function (k) {
             return e ? esc(e[k]) : "";
           };
-        var h = bikeTotalsHTML() + bikeReport() + sellPanel();
+        var h = sellPanel() + bikeTotalsHTML() + bikeReport() + bikeSalesTable();
         h +=
           "<h2>" +
           BI("search") +
@@ -2459,7 +2397,6 @@
               : "") +
             "</div></form>";
         }
-        h += bikeSalesTable();
         return h;
       }
 
@@ -3104,6 +3041,12 @@
         S.entries.push(en);
         CS = null;
 
+        var dp = null;
+        if (sale && method === "Credit" && data.dep > 0) {
+          dp = { id: newId(), by: en.by, date: S.date, type: "Payment", item: note, productId: "", bikeId: "", qty: 1, price: data.dep, cost: 0, method: safeMethod(data.depm, false), note: "Deposit", dep: 1 };
+          S.entries.push(dp);
+        }
+
         if (type === "Restock" && pp) {
           S.flash =
             "Added +" +
@@ -3143,12 +3086,14 @@
           (sale ? "Saved! " : typeLabel(type) + " saved! ") +
           money(tot(en)) +
           " · " +
-          (PAY_META[method] ? PAY_META[method].label : method);
+          (PAY_META[method] ? PAY_META[method].label : method) +
+          (dp ? " · deposit " + money(dp.price) : "");
         speak(summary, false);
 
         if (sale) {
           var doFlush = function () {
             cp("entries", en);
+            if (dp) cp("entries", dp);
           };
           var doUndo = function () {
             if (pendingAction && pendingAction.id === en.id) {
@@ -3156,7 +3101,7 @@
               pendingAction = null;
             }
             S.entries = S.entries.filter(function (x) {
-              return x.id !== en.id;
+              return x.id !== en.id && !(dp && x.id === dp.id);
             });
             save();
             render();
@@ -3233,6 +3178,21 @@
           });
           return;
         }
+        var dep = 0,
+          depm = "Cash";
+        if (sale && method === "Credit") {
+          dep = safeNum(g("dep"), 0, 1e9, 0);
+          depm = safeMethod(S.form.depm, false);
+          if (dep > 0 && dep >= qty * price) {
+            showModal({
+              icon: "cash-coin",
+              title: "Deposit is the full amount",
+              msg: "The deposit covers the whole sale. Choose Cash or Mobile Money instead of Credit.",
+              okText: "OK",
+            });
+            return;
+          }
+        }
         var pid =
           (
             S.products.find(function (x) {
@@ -3270,6 +3230,8 @@
           note: note,
           cost: sale && adm() ? rawNum(g("c")) || 0 : 0,
           newSellVal: rawNum(g("ps2")),
+          dep: dep,
+          depm: depm,
         };
 
         if (pid && sale && qty > stockOf(pid)) {
@@ -3618,7 +3580,7 @@
           );
 
         h +=
-          '<div class="wrap"><table class="stack dtab"><thead><tr><th>Supplier (Creditor)</th><th class="n">Billed</th><th class="n">Paid</th><th class="n">We owe</th><th>Last date</th><th></th></tr></thead><tbody>' +
+          '<div class="wrap"><table class="ledger dtab"><thead><tr><th>Supplier (Creditor)</th><th class="n hs">Billed</th><th class="n hs">Paid</th><th class="n">We owe</th><th class="hs">Last date</th><th></th></tr></thead><tbody>' +
           list
             .map(function (c) {
               var k = norm(c.name),
@@ -3636,9 +3598,9 @@
                 esc(spk) +
                 '">' +
                 BI("volume-up-fill") +
-                '</button></div></td><td class="n" data-label="Billed">' +
+                '</button></div></td><td class="n hs" data-label="Billed">' +
                 money(c.owed) +
-                '</td><td class="n" data-label="Paid">' +
+                '</td><td class="n hs" data-label="Paid">' +
                 money(c.paid) +
                 '</td><td data-label="We owe" class="n">' +
                 (c.bal > 0
@@ -3648,7 +3610,7 @@
                     money(-c.bal) +
                     "</span>"
                     : '<span class="tl tl-g">' + BI("check-lg") + " Paid</span>") +
-                '</td><td data-label="Last date">' +
+                '</td><td class="hs" data-label="Last date">' +
                 (c.last ? dlabel(c.last) : "") +
                 '</td><td class="acts"><button class="btn cred-btn sm-btn" data-cpay="' +
                 esc(c.name) +
@@ -3749,7 +3711,7 @@
             " Nobody owes the shop right now.</div>"
           );
         h +=
-          '<div class="wrap"><table class="stack dtab"><thead><tr><th>Customer (Debtor)</th><th class="n">Taken</th><th class="n">Paid</th><th class="n">Owes us</th><th>Last date</th><th></th></tr></thead><tbody>' +
+          '<div class="wrap"><table class="ledger dtab"><thead><tr><th>Customer (Debtor)</th><th class="n hs">Taken</th><th class="n hs">Paid</th><th class="n">Owes us</th><th class="hs">Last date</th><th></th></tr></thead><tbody>' +
           list
             .map(function (d) {
               var k = norm(d.name),
@@ -3767,9 +3729,9 @@
                 esc(spk) +
                 '">' +
                 BI("volume-up-fill") +
-                '</button></div></td><td class="n" data-label="Taken">' +
+                '</button></div></td><td class="n hs" data-label="Taken">' +
                 money(d.owed) +
-                '</td><td class="n" data-label="Paid">' +
+                '</td><td class="n hs" data-label="Paid">' +
                 money(d.paid) +
                 '</td><td data-label="Owes us" class="n">' +
                 (d.bal > 0
@@ -3779,7 +3741,7 @@
                     money(-d.bal) +
                     "</span>"
                     : '<span class="tl tl-g">' + BI("check-lg") + " Paid</span>") +
-                '</td><td data-label="Last date">' +
+                '</td><td class="hs" data-label="Last date">' +
                 (d.last ? dlabel(d.last) : "") +
                 '</td><td class="acts">' +
                 (adm()
@@ -4521,6 +4483,20 @@
           S.rp = null;
           S.rlock = false;
           render();
+          return;
+        }
+
+        var dmBtn = t.closest("[data-dm],[data-bdm]");
+        if (dmBtn) {
+          var isBk = dmBtn.dataset.bdm !== undefined,
+            dv = isBk ? dmBtn.dataset.bdm : dmBtn.dataset.dm;
+          if (isBk) S.sellDepm = dv;
+          else S.form.depm = dv;
+          var dgrid = dmBtn.closest(".pay-grid");
+          if (dgrid)
+            [].forEach.call(dgrid.querySelectorAll(".pay-btn"), function (b) {
+              b.classList.toggle("on", b === dmBtn);
+            });
           return;
         }
 

@@ -5,8 +5,8 @@ service cloud.firestore {
     // login emails, in lowercase, when you paste these rules into the Firebase console.
     // Until you do, nobody can get in (it fails closed).
     function mail() { return request.auth != null && ("email" in request.auth.token) ? request.auth.token.email.lower() : ""; }
-    function isAdmin() { return mail() == "llbicyclecenter@gmail.com"; }
-    function isStaff() { return isAdmin() || mail() == "user2002@gmail.com"; }
+    function isAdmin() { return mail() == "OWNER_EMAIL_HERE"; }
+    function isStaff() { return isAdmin() || mail() == "ATTENDANT_EMAIL_HERE"; }
 
     function validStr(v, max) { return v is string && v.size() <= max; }
     function validDate(v) { return v is string && v.matches('^\\d{4}-\\d{2}-\\d{2}$'); }
@@ -53,23 +53,40 @@ service cloud.firestore {
       allow read: if isStaff();
       allow create: if isAdmin() || (
         isStaff()
-        && request.resource.data.keys().hasOnly([
-          "id", "by", "date", "type", "item", "productId", "bikeId", "qty", "price", "list", "method", "note"
-        ])
         && string(request.resource.data.id) == id
-        && request.resource.data.type == "Sale"
         && validDate(request.resource.data.date)
         && validStr(request.resource.data.item, 150)
         && request.resource.data.item.size() > 0
-        && validNum(request.resource.data.qty, 0.001, 100000)
         && validNum(request.resource.data.price, 0, 1000000000)
-        && validSaleMethod(request.resource.data.method)
         && validStr(request.resource.data.note, 150)
         && validStr(request.resource.data.by, 100)
         && validStr(request.resource.data.productId, 60)
         && validStr(request.resource.data.bikeId, 60)
-        && (!("list" in request.resource.data) || validNum(request.resource.data.list, 0, 1000000000))
-        && (request.resource.data.method != "Credit" || request.resource.data.note.size() > 0)
+        && (
+          // a sale
+          (
+            request.resource.data.keys().hasOnly([
+              "id", "by", "date", "type", "item", "productId", "bikeId", "qty", "price", "list", "method", "note"
+            ])
+            && request.resource.data.type == "Sale"
+            && validNum(request.resource.data.qty, 0.001, 100000)
+            && validSaleMethod(request.resource.data.method)
+            && (!("list" in request.resource.data) || validNum(request.resource.data.list, 0, 1000000000))
+            && (request.resource.data.method != "Credit" || request.resource.data.note.size() > 0)
+          )
+          // or the deposit a customer pays when buying on credit
+          || (
+            request.resource.data.keys().hasOnly([
+              "id", "by", "date", "type", "item", "productId", "bikeId", "qty", "price", "method", "note", "dep"
+            ])
+            && request.resource.data.type == "Payment"
+            && request.resource.data.dep == 1
+            && request.resource.data.note == "Deposit"
+            && request.resource.data.qty == 1
+            && validNum(request.resource.data.price, 0.01, 1000000000)
+            && request.resource.data.method in ["Cash", "Mobile Money"]
+          )
+        )
       );
       allow update, delete: if isAdmin();
     }
