@@ -29,6 +29,12 @@
 .dayled tr.k-expense td.ty b{background:#dc2626}
 .dayled tr.k-payment td.ty b,.dayled tr.k-dep td.ty b{background:#facc15;color:#422006}
 .dayled tr.k-other td.ty b{background:#7c3aed}
+.seq{color:var(--mut);font-size:12px;font-variant-numeric:tabular-nums}
+.mvtab td.low{color:var(--out);font-weight:800}
+.mvrow{cursor:pointer}.mvrow.open td{background:var(--hl)}
+.mvtot td{border-top:2px solid var(--line)}
+.mvd>td{padding:6px;background:var(--hl)}
+.mvd table{min-width:0}
 </style>
 </head>
 
@@ -801,7 +807,7 @@
         return (+e.qty || 0) * c;
       }
 
-      /* Credit Rule (Debtors FIFO): credit sales stay in stock until customer pays in full */
+      /* Credit rule: spare parts leave stock at the sale; a bike on credit stays available until it is paid in full */
       var CS = null;
       function creditState() {
         if (CS) return CS;
@@ -891,9 +897,8 @@
           n = p ? +p.open || 0 : 0;
         S.entries.forEach(function (e) {
           if (e.productId === id) {
-            if (e.type === "Sale") {
-              if (!onCredit(e)) n -= +e.qty || 0;
-            } else if (e.type === "Restock") n += +e.qty || 0;
+            if (e.type === "Sale") n -= +e.qty || 0;
+            else if (e.type === "Restock") n += +e.qty || 0;
           }
         });
         return n;
@@ -1238,6 +1243,16 @@
           payButtonsHTML(CMETH, sel || "Cash", grp) +
           '<p class="note" style="margin:6px 0 0">The customer owes the rest. The deposit is saved as their first payment.</p></div>'
         );
+      }
+      function dayNoMap(d, bike) {
+        var isB = function (e) { return !!(e.type === "Sale" && e.bikeId); };
+        var all = S.entries
+          .concat(S.voided || [])
+          .filter(function (e) { return e.date === d && isB(e) === !!bike; })
+          .sort(function (x, y) { return idNum(x.id) - idNum(y.id); });
+        var m = {};
+        all.forEach(function (e, i) { m[e.id] = i + 1; });
+        return m;
       }
       function negTag(e) {
         if (!e || e.type !== "Sale" || !(+e.list > 0) || +e.price === +e.list) return "";
@@ -1696,12 +1711,13 @@
         var kindOf = function (e) {
           return e.dep ? "dep" : { Sale: "sale", Restock: "restock", Expense: "expense", Payment: "payment" }[e.type] || "other";
         };
+        var NO = dayNoMap(S.date, false);
         var shortType = function (e) {
           if (e.dep) return "Deposit";
           return { Sale: "Sale", Restock: "Stock", Expense: "Spent", Payment: "Pay", CreditorPayment: "Paid out", SupplierBill: "Bill" }[e.type] || e.type;
         };
         var head =
-          '<thead><tr><th>Type</th><th>Item</th><th class="n">Qty</th><th class="n hs">Price</th><th class="n">Total</th><th>Pay</th><th class="hs">Note</th>' +
+          '<thead><tr><th class="n">No.</th><th>Type</th><th>Item</th><th class="n">Qty</th><th class="n hs">Price</th><th class="n">Total</th><th>Pay</th><th class="hs">Note</th>' +
           (a ? '<th class="hs">By</th>' : "") +
           "<th></th></tr></thead>";
         var rowOf = function (e) {
@@ -1709,7 +1725,7 @@
             pm = PAY_META[e.method] || { icon: "cash-stack", label: e.method },
             isIn = e.type === "Sale" || e.type === "Payment";
           return (
-            '<tr class="k-' + kindOf(e) + '"><td class="ty ' + (isIn ? "in" : "out") + '"><b>' + shortType(e) + "</b></td>" +
+            '<tr class="k-' + kindOf(e) + '"><td class="n seq" title="Record no. ' + NO[e.id] + ' of this day">' + NO[e.id] + '</td><td class="ty ' + (isIn ? "in" : "out") + '"><b>' + shortType(e) + "</b></td>" +
             '<td class="it" title="' + esc(e.item) + '"><b>' + esc(e.item) + "</b>" + negTag(e) + edTag(e) +
             (held ? ' <span class="tl tl-y">Unpaid</span>' : "") +
             (e.type === "Restock" && e.method === "Credit" ? ' <span class="tl tl-c">Supplier credit</span>' : "") +
@@ -1867,7 +1883,7 @@
         var list = S.bikes
           .filter(function (b) {
             return (
-              (S.bf === "All" || (S.bf === "Sold") === (b.status === "Sold")) &&
+              (S.bf === "All" || (S.bf === "Sold") === (b.status === "Sold" || !!bikeCredit(b))) &&
               (!q || match(bikeText(b), q))
             );
           })
@@ -1892,7 +1908,7 @@
             var badge = sold
               ? '<span class="tl tl-r"><span class="tl-dot"></span>Sold</span>'
               : bc
-                ? '<span class="tl tl-y"><span class="tl-dot"></span>On credit</span>'
+                ? '<span class="tl tl-y"><span class="tl-dot"></span>Sold · on credit</span>'
                 : '<span class="tl tl-g"><span class="tl-dot"></span>Available</span>';
             var sub = [b.note ? esc(b.note) : "", bc ? "Credit: " + esc(bc.note) : "", sold && b.soldDate ? "Sold " + esc(b.soldDate) : ""]
               .filter(Boolean)
@@ -1993,6 +2009,7 @@
           return idNum(y.id) - idNum(x.id);
         }),
           r = bikeTot(list);
+        var NOB = dayNoMap(d, true);
         var h =
           "<h2>" +
           BI("journal-bookmark-fill") +
@@ -2031,12 +2048,12 @@
             : "") +
           "</div>";
         h +=
-          '<div class="wrap"><table class="sales ledger"><thead><tr><th>Bike</th><th class="n">Price</th>' +
+          '<div class="wrap"><table class="sales ledger"><thead><tr><th class="n">No.</th><th>Bike</th><th class="n">Price</th>' +
           (a ? '<th class="n">Cost</th><th class="n">Profit</th>' : "") +
           "<th>Paid with</th><th>Customer</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>";
         if (!list.length)
           h +=
-            '<tr><td colspan="9" class="empty">No bike sold on ' +
+            '<tr><td colspan="10" class="empty">No bike sold on ' +
             dlabel(d) +
             ".</td></tr>";
         list.forEach(function (e) {
@@ -2044,7 +2061,7 @@
             held = onCredit(e),
             pm = PAY_META[e.method] || { icon: "cash-stack", label: e.method };
           h +=
-            '<tr><td data-label="Bike"><b>' +
+            '<tr><td class="n seq">' + (NOB[e.id] || "") + '</td><td data-label="Bike"><b>' +
             esc(e.item) +
             '</b></td><td class="n" data-label="Price"><b>' +
             money(tot(e)) +
@@ -2658,9 +2675,105 @@
         return totalsStrip([
           ["Total bikes", S.bikes.length],
           ["Available", S.bikes.length - sold - cred, "t-g"],
-          ["On credit", cred, "t-y"],
+          ["Sold on credit", cred, "t-y"],
           ["Sold", sold, "t-r"],
         ]);
+      }
+
+      function mvRange(k) {
+        var t = pd(ymd(new Date())), a, b;
+        if (k === "week" || k === "lastweek") {
+          var m = pd(monday(ymd(t)));
+          if (k === "lastweek") m.setDate(m.getDate() - 7);
+          a = ymd(m);
+          m.setDate(m.getDate() + 6);
+          b = ymd(m);
+        } else {
+          var f = new Date(t.getFullYear(), t.getMonth() + (k === "lastmonth" ? -1 : 0), 1);
+          a = ymd(f);
+          b = ymd(new Date(f.getFullYear(), f.getMonth() + 1, 0));
+        }
+        return [a, b];
+      }
+      function stockAsOf(id, d) {
+        var p = prodOf(id), n = p ? +p.open || 0 : 0;
+        S.entries.forEach(function (e) {
+          if (e.productId === id && e.date <= d) {
+            if (e.type === "Sale") n -= +e.qty || 0;
+            else if (e.type === "Restock") n += +e.qty || 0;
+          }
+        });
+        return n;
+      }
+      function mvRows(a, b) {
+        var before = a < "2000-01-01" ? "0000-00-00" : addDays(a, -1);
+        return S.products
+          .slice()
+          .sort(function (x, y) { return x.name.localeCompare(y.name, undefined, { numeric: true }); })
+          .map(function (p) {
+            var op = stockAsOf(p.id, before), cl = stockAsOf(p.id, b), add = 0, sold = 0;
+            S.entries.forEach(function (e) {
+              if (e.productId !== p.id || e.date < a || e.date > b) return;
+              if (e.type === "Restock") add += +e.qty || 0;
+              else if (e.type === "Sale") sold += +e.qty || 0;
+            });
+            return { p: p, op: op, add: add, sold: sold, oth: cl - (op + add - sold), cl: cl };
+          });
+      }
+      function mvDetail(r, a, b) {
+        var bal = r.op, maps = {};
+        var ev = S.entries
+          .filter(function (e) { return e.productId === r.p.id && e.date >= a && e.date <= b && (e.type === "Sale" || e.type === "Restock"); })
+          .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : idNum(x.id) - idNum(y.id); });
+        var inner =
+          '<table class="ledger"><thead><tr><th>Date</th><th class="n">No.</th><th>What</th><th class="n">Qty</th><th class="n">Balance</th></tr></thead><tbody>' +
+          '<tr><td colspan="4">Opening stock</td><td class="n"><b>' + r.op + "</b></td></tr>" +
+          ev.map(function (e) {
+            var q = +e.qty || 0, plus = e.type === "Restock";
+            bal += plus ? q : -q;
+            var no = (maps[e.date] = maps[e.date] || dayNoMap(e.date, false))[e.id];
+            return (
+              "<tr><td>" + esc(e.date) + '</td><td class="n seq">' + (no || "") + "</td><td>" +
+              (plus ? "Stock added" : "Sold") +
+              (!plus && e.method === "Credit" ? " on credit" : "") +
+              (e.note && !plus ? " · " + esc(e.note) : "") +
+              '</td><td class="n ' + (plus ? "in" : "out") + '">' + (plus ? "+" : "−") + q + '</td><td class="n">' + bal + "</td></tr>"
+            );
+          }).join("") +
+          (r.oth ? '<tr><td colspan="4">Other change (for example the opening stock was edited)</td><td class="n low">' + (r.oth > 0 ? "+" : "−") + Math.abs(r.oth) + "</td></tr>" : "") +
+          '<tr><td colspan="4"><b>Closing stock</b></td><td class="n"><b>' + r.cl + "</b></td></tr></tbody></table>";
+        return '<tr class="mvd"><td colspan="6">' + inner + "</td></tr>";
+      }
+      function movementHTML() {
+        if (!adm()) return "";
+        var k = S.mvp || "week", rg = mvRange(k);
+        var rows = mvRows(rg[0], rg[1]).filter(function (r) { return r.op || r.add || r.sold || r.oth || r.cl; });
+        var pills = [["week", "This week"], ["lastweek", "Last week"], ["month", "This month"], ["lastmonth", "Last month"]]
+          .map(function (x) { return '<button type="button" class="fpill' + (k === x[0] ? " on" : "") + '" data-mvp="' + x[0] + '">' + x[1] + "</button>"; })
+          .join("");
+        var T = { op: 0, add: 0, sold: 0, oth: 0, cl: 0 };
+        var body = rows
+          .map(function (r) {
+            T.op += r.op; T.add += r.add; T.sold += r.sold; T.oth += r.oth; T.cl += r.cl;
+            var open = S.mvOpen === r.p.id;
+            return (
+              '<tr class="mvrow' + (open ? " open" : "") + '" data-mv="' + r.p.id + '"><td><b>' + esc(r.p.name) + "</b></td>" +
+              '<td class="n">' + r.op + '</td><td class="n in">' + (r.add ? "+" + r.add : "") + '</td><td class="n out">' + (r.sold ? "−" + r.sold : "") +
+              '</td><td class="n' + (r.oth ? " low" : "") + '">' + (r.oth ? (r.oth > 0 ? "+" : "−") + Math.abs(r.oth) : "") +
+              '</td><td class="n"><b>' + r.cl + "</b></td></tr>" + (open ? mvDetail(r, rg[0], rg[1]) : "")
+            );
+          })
+          .join("");
+        return (
+          "<h2>" + BI("journal-text") + " Stock movement</h2>" +
+          '<div class="filter-pills">' + pills + "</div>" +
+          '<div class="bar"><span class="note">' + dlabel(rg[0]) + " – " + dlabel(rg[1]) + ". Opening + added − sold ± other = closing. Tap a part to see every movement.</span>" +
+          '<button type="button" class="btn sm-btn" id="dl-mv">' + BI("file-earmark-spreadsheet") + ' Download (Excel)</button><span class="note" id="dl-mv-msg"></span></div>' +
+          '<div class="wrap"><table class="ledger mvtab"><thead><tr><th>Part</th><th class="n">Opening</th><th class="n">Added</th><th class="n">Sold</th><th class="n">Other</th><th class="n">Closing</th></tr></thead><tbody>' +
+          (body || '<tr><td colspan="6" class="empty">No stock movement in this period.</td></tr>') +
+          (body ? '<tr class="mvtot"><td><b>Total units</b></td><td class="n"><b>' + T.op + '</b></td><td class="n in"><b>' + (T.add ? "+" + T.add : "") + '</b></td><td class="n out"><b>' + (T.sold ? "−" + T.sold : "") + '</b></td><td class="n"><b>' + (T.oth || "") + '</b></td><td class="n"><b>' + T.cl + "</b></td></tr>" : "") +
+          "</tbody></table></div>"
+        );
       }
 
       function productTable() {
@@ -2688,7 +2801,7 @@
               '<div class="pcell">' +
               (p.img ? '<img class="thumb" src="' + p.img + '" alt="">' : '<div class="thumb-ph">' + BI("gear-fill") + "</div>") +
               "<span>" + esc(p.name) + '</span><button type="button" class="spk" data-spk="' + esc(spk) + '" aria-label="Hear product">' + BI("volume-up-fill") + "</button></div>";
-            var stk = '<td class="n">' + stockBadge(st, p.low) + (held ? '<small class="held">+' + held + " unpaid</small>" : "") + "</td>";
+            var stk = '<td class="n">' + stockBadge(st, p.low) + "" + "</td>";
             if (!a) return '<tr><td class="pname">' + pcell + '</td><td class="n"><b>' + money(p.sell) + "</b></td>" + stk + "</tr>";
             var fld = function (f, l) {
               return "<label>" + l + '<input class="sm" type="text" data-m="1" inputmode="decimal" value="' + fmtNumStr(+p[f] || 0) + '" data-pf="' + f + '" data-pid="' + p.id + '"></label>';
@@ -2805,8 +2918,9 @@
           productTable() +
           "</div>" +
           (a
-            ? '<p class="note">Tap <b>+ Stock</b> on any part whenever new stock arrives. Stock = Opening + Added Stock − Paid Sales.</p>'
-            : "")
+            ? '<p class="note">Tap <b>+ Stock</b> on any part whenever new stock arrives. Stock = Opening + Added Stock − Sales (a credit sale is taken off stock when it is made).</p>'
+            : "") +
+          movementHTML()
         );
       }
 
@@ -3721,7 +3835,7 @@
         h +=
           "<h2>" +
           BI("person-lines-fill") +
-          ' Debtors — Customers who owe the shop</h2><p class="note">Goods sold on credit stay counted in stock until the customer pays in full. ' +
+          ' Debtors — Customers who owe the shop</h2><p class="note">Spare parts sold on credit are taken off stock straight away. A bike on credit stays available until it is paid in full. ' +
           (adm()
             ? "Tap Pay when a customer brings money."
             : "Payments are recorded by the shop owner.") +
@@ -5358,7 +5472,7 @@
             ["open", "Opening stock", function (p) { return +p.open || 0; }],
             ["in", "Restocked", function (p) { return sumQty(p.id, "Restock"); }],
             ["out", "Sold (paid)", function (p) { return sumQty(p.id, "Sale"); }],
-            ["held", "On credit (unpaid)", function (p) { return heldQty(p.id); }],
+            ["held", "Sold on credit, not paid yet", function (p) { return heldQty(p.id); }],
             ["stock", "In stock", function (p) { return stockOf(p.id); }],
             ["value", "Stock value", function (p) { return Math.max(0, stockOf(p.id)) * (+p.cost || 0); }],
             ["low", "Warn at", function (p) { return +p.low || 0; }],
@@ -5430,6 +5544,21 @@
           ["cost", "Buying cost each", function (r) { return +r.p.cost || 0; }],
           ["est", "Estimated cost", function (r) { return r.sug * (+r.p.cost || 0); }],
           ["sell", "Selling price", function (r) { return +r.p.sell || 0; }],
+        ],
+      };
+      DLT.movement = {
+        title: "Stock movement",
+        rows: function (p) {
+          var rg = periodRange(p);
+          return mvRows(rg[0], rg[1]);
+        },
+        cols: [
+          ["name", "Part", function (r) { return r.p.name; }],
+          ["op", "Opening", function (r) { return r.op; }],
+          ["add", "Added", function (r) { return r.add; }],
+          ["sold", "Sold", function (r) { return r.sold; }],
+          ["oth", "Other", function (r) { return r.oth; }],
+          ["cl", "Closing", function (r) { return r.cl; }],
         ],
       };
       var DLS = (function () {
@@ -5572,7 +5701,7 @@
         if (!out.length) return "Tick at least one table and one column.";
         var fmt = DLS.fmt,
           stamp = ymd(new Date()),
-          pre = only === "products" ? "ledger-stock-" : only === "reorder" ? "restock-list-" : "ledger-";
+          pre = only === "products" ? "ledger-stock-" : only === "reorder" ? "restock-list-" : only === "movement" ? "stock-movement-" : "ledger-";
         if (fmt === "xlsx" && !window.XLSX) {
           fmt = "csv";
           msg = "Offline mode: downloaded CSV instead. ";
@@ -5828,6 +5957,15 @@
         if (eb) { edRsOpen(eb.dataset.edrs); return; }
         if (t.closest("#edrs-yes")) { edRsSave(); return; }
         if (t.closest("#edrs-no") || t.id === "edrs") { edRsClose(); return; }
+        var mp = t.closest("[data-mvp]");
+        if (mp) { S.mvp = mp.dataset.mvp; S.mvOpen = null; render(); return; }
+        var mvr = t.closest("[data-mv]");
+        if (mvr && !t.closest(".mvd")) { S.mvOpen = S.mvOpen === mvr.dataset.mv ? null : mvr.dataset.mv; render(); return; }
+        if (t.closest("#dl-mv")) {
+          var rg = mvRange(S.mvp || "week"), mm = document.getElementById("dl-mv-msg");
+          runDl("movement", null, rg, rg[0] + "_to_" + rg[1]).then(function (r) { if (mm) mm.textContent = r; });
+          return;
+        }
         if (t.closest("#dl-reorder")) {
           var m = document.getElementById("dl-reorder-msg");
           runDl("reorder").then(function (r) { if (m) m.textContent = r; });
