@@ -638,6 +638,15 @@
         };
         var im = safeImg(p.img);
         if (im) out.img = im;
+        /* stock count corrections made by the owner */
+        var adj = (Array.isArray(p.adj) ? p.adj : [])
+          .map(function (x) {
+            var q = x ? safeNum(x.q, -2e5, 2e5, 0) : 0;
+            if (!q) return null;
+            return { id: idNum(x.id), d: safeDate(x.d), q: q, by: cleanText(x.by, 100), n: cleanText(x.n, 150) };
+          })
+          .filter(Boolean);
+        if (adj.length) out.adj = adj;
         return out;
       }
       function sanitizeBike(b) {
@@ -892,16 +901,27 @@
         });
         return ch;
       }
+      function r3(n) {
+        return Math.round(n * 1000) / 1000;
+      }
+      /* total of the owner's count corrections, optionally only up to a date */
+      function adjQty(p, upTo) {
+        var n = 0;
+        ((p && p.adj) || []).forEach(function (x) {
+          if (!upTo || x.d <= upTo) n += +x.q || 0;
+        });
+        return n;
+      }
       function stockOf(id) {
         var p = prodOf(id),
-          n = p ? +p.open || 0 : 0;
+          n = p ? (+p.open || 0) + adjQty(p) : 0;
         S.entries.forEach(function (e) {
           if (e.productId === id) {
             if (e.type === "Sale") n -= +e.qty || 0;
             else if (e.type === "Restock") n += +e.qty || 0;
           }
         });
-        return n;
+        return r3(n);
       }
 
       function stockBadge(st, low) {
@@ -2641,6 +2661,47 @@
         );
       }
 
+      /* Owner sets the stock to what was physically counted */
+      function setCountedStock(id) {
+        if (!adm()) return;
+        var p = prodOf(id);
+        if (!p) return;
+        var val = function (i) {
+          var x = document.getElementById(i);
+          return x ? x.value : "";
+        };
+        var counted = safeNum(val("cnt-q"), 0, 1e5, NaN),
+          note = cleanText(val("cnt-n"), 150);
+        if (isNaN(counted)) {
+          showModal({ icon: "hash", title: "Enter the counted stock", msg: "Type how many are really there now (0 or more).", okText: "OK" });
+          return;
+        }
+        var before = stockOf(id);
+        if (r3(counted - before) === 0) {
+          showToast("Stock is already " + before, null, 2500);
+          return;
+        }
+        showModal({
+          icon: "box-seam-fill",
+          title: "Change current stock?",
+          msg: p.name + ": from " + before + " to " + counted + ".",
+          okText: "Change",
+          cancelText: "Cancel",
+          onOk: function () {
+            /* read again: a sale may have synced while the question was open */
+            var pp = prodOf(id);
+            if (!pp || !adm()) return;
+            var diff = r3(counted - stockOf(id));
+            if (!diff) return;
+            pp.adj = (pp.adj || []).concat({ id: newId(), d: ymd(new Date()), q: diff, by: window.LLWho || "Owner", n: note });
+            saveP();
+            cp("products", pp);
+            render();
+            showToast(pp.name + ": stock is now " + stockOf(id), null, 3000);
+          },
+        });
+      }
+
       /* Products / Stock View */
       function totalsStrip(items) {
         return (
@@ -2696,14 +2757,14 @@
         return [a, b];
       }
       function stockAsOf(id, d) {
-        var p = prodOf(id), n = p ? +p.open || 0 : 0;
+        var p = prodOf(id), n = p ? (+p.open || 0) + adjQty(p, d) : 0;
         S.entries.forEach(function (e) {
           if (e.productId === id && e.date <= d) {
             if (e.type === "Sale") n -= +e.qty || 0;
             else if (e.type === "Restock") n += +e.qty || 0;
           }
         });
-        return n;
+        return r3(n);
       }
       function mvRows(a, b) {
         var before = a < "2000-01-01" ? "0000-00-00" : addDays(a, -1);
@@ -2717,30 +2778,34 @@
               if (e.type === "Restock") add += +e.qty || 0;
               else if (e.type === "Sale") sold += +e.qty || 0;
             });
-            return { p: p, op: op, add: add, sold: sold, oth: cl - (op + add - sold), cl: cl };
+            return { p: p, op: op, add: add, sold: sold, oth: r3(cl - (op + add - sold)), cl: cl };
           });
       }
       function mvDetail(r, a, b) {
         var bal = r.op, maps = {};
         var ev = S.entries
           .filter(function (e) { return e.productId === r.p.id && e.date >= a && e.date <= b && (e.type === "Sale" || e.type === "Restock"); })
+          .concat((r.p.adj || [])
+            .filter(function (x) { return x.d >= a && x.d <= b; })
+            .map(function (x) { return { id: x.id, date: x.d, type: "Adjust", qty: x.q, note: x.n }; }))
           .sort(function (x, y) { return x.date < y.date ? -1 : x.date > y.date ? 1 : idNum(x.id) - idNum(y.id); });
         var inner =
           '<table class="ledger"><thead><tr><th>Date</th><th class="n">No.</th><th>What</th><th class="n">Qty</th><th class="n">Balance</th></tr></thead><tbody>' +
           '<tr><td colspan="4">Opening stock</td><td class="n"><b>' + r.op + "</b></td></tr>" +
           ev.map(function (e) {
-            var q = +e.qty || 0, plus = e.type === "Restock";
-            bal += plus ? q : -q;
-            var no = (maps[e.date] = maps[e.date] || dayNoMap(e.date, false))[e.id];
+            var fix = e.type === "Adjust",
+              plus = fix ? e.qty > 0 : e.type === "Restock",
+              q = Math.abs(+e.qty || 0);
+            bal = r3(bal + (plus ? q : -q));
+            var no = fix ? "" : (maps[e.date] = maps[e.date] || dayNoMap(e.date, false))[e.id];
             return (
               "<tr><td>" + esc(e.date) + '</td><td class="n seq">' + (no || "") + "</td><td>" +
-              (plus ? "Stock added" : "Sold") +
+              (fix ? "Count correction" : plus ? "Stock added" : "Sold") +
               (!plus && e.method === "Credit" ? " on credit" : "") +
-              (e.note && !plus ? " · " + esc(e.note) : "") +
+              (e.note && (fix || !plus) ? " · " + esc(e.note) : "") +
               '</td><td class="n ' + (plus ? "in" : "out") + '">' + (plus ? "+" : "−") + q + '</td><td class="n">' + bal + "</td></tr>"
             );
           }).join("") +
-          (r.oth ? '<tr><td colspan="4">Other change (for example the opening stock was edited)</td><td class="n low">' + (r.oth > 0 ? "+" : "−") + Math.abs(r.oth) + "</td></tr>" : "") +
           '<tr><td colspan="4"><b>Closing stock</b></td><td class="n"><b>' + r.cl + "</b></td></tr></tbody></table>";
         return '<tr class="mvd"><td colspan="6">' + inner + "</td></tr>";
       }
@@ -2767,9 +2832,9 @@
         return (
           "<h2>" + BI("journal-text") + " Stock movement</h2>" +
           '<div class="filter-pills">' + pills + "</div>" +
-          '<div class="bar"><span class="note">' + dlabel(rg[0]) + " – " + dlabel(rg[1]) + ". Opening + added − sold ± other = closing. Tap a part to see every movement.</span>" +
+          '<div class="bar"><span class="note">' + dlabel(rg[0]) + " – " + dlabel(rg[1]) + ". Opening + added − sold ± corrections = closing. Tap a part to see every movement.</span>" +
           '<button type="button" class="btn sm-btn" id="dl-mv">' + BI("file-earmark-spreadsheet") + ' Download (Excel)</button><span class="note" id="dl-mv-msg"></span></div>' +
-          '<div class="wrap"><table class="ledger mvtab"><thead><tr><th>Part</th><th class="n">Opening</th><th class="n">Added</th><th class="n">Sold</th><th class="n">Other</th><th class="n">Closing</th></tr></thead><tbody>' +
+          '<div class="wrap"><table class="ledger mvtab"><thead><tr><th>Part</th><th class="n">Opening</th><th class="n">Added</th><th class="n">Sold</th><th class="n">Corrected</th><th class="n">Closing</th></tr></thead><tbody>' +
           (body || '<tr><td colspan="6" class="empty">No stock movement in this period.</td></tr>') +
           (body ? '<tr class="mvtot"><td><b>Total units</b></td><td class="n"><b>' + T.op + '</b></td><td class="n in"><b>' + (T.add ? "+" + T.add : "") + '</b></td><td class="n out"><b>' + (T.sold ? "−" + T.sold : "") + '</b></td><td class="n"><b>' + (T.oth || "") + '</b></td><td class="n"><b>' + T.cl + "</b></td></tr>" : "") +
           "</tbody></table></div>"
@@ -2820,7 +2885,14 @@
               row +=
                 '<tr class="editrow"><td colspan="6"><div class="editgrid"><label>Name<input type="text" value="' + esc(p.name) + '" data-pf="name" data-pid="' + p.id + '"></label>' +
                 fld("cost", "Buying cost") + fld("open", "Opening stock") + fld("low", "Warn at") +
-                '<label class="btn sm-btn" style="cursor:pointer">' + BI("camera-fill") + ' Photo<input type="file" data-pimg="' + p.id + '" accept="image/*" hidden></label></div></td></tr>';
+                '<label>Current stock (counted)<input class="sm" type="text" inputmode="decimal" autocomplete="off" id="cnt-q" placeholder="Now ' + st + '"></label>' +
+                '<label>Reason (optional)<input type="text" autocomplete="off" id="cnt-n" maxlength="150" placeholder="e.g. shelf count"></label>' +
+                '<button type="button" class="btn sm-btn save-go" data-count="' + p.id + '">' + BI("check-lg") + " Set current stock</button>" +
+                '<label class="btn sm-btn" style="cursor:pointer">' + BI("camera-fill") + ' Photo<input type="file" data-pimg="' + p.id + '" accept="image/*" hidden></label></div>' +
+                (p.adj || []).slice(-5).reverse().map(function (x) {
+                  return '<p class="note">' + esc(x.d) + ": corrected " + (x.q > 0 ? "+" : "−") + Math.abs(x.q) + " by " + esc(x.by) + (x.n ? " · " + esc(x.n) : "") + "</p>";
+                }).join("") +
+                "</td></tr>";
             return row;
           })
           .join("");
@@ -2918,7 +2990,7 @@
           productTable() +
           "</div>" +
           (a
-            ? '<p class="note">Tap <b>+ Stock</b> on any part whenever new stock arrives. Stock = Opening + Added Stock − Sales (a credit sale is taken off stock when it is made).</p>'
+            ? '<p class="note">Tap <b>+ Stock</b> on any part whenever new stock arrives. Stock = Opening + Added Stock − Sales ± Count corrections (a credit sale is taken off stock when it is made). If the shelf count differs, tap the pencil and use <b>Set current stock</b>.</p>'
             : "") +
           movementHTML()
         );
@@ -5072,6 +5144,11 @@
           document.getElementById("bk").click();
           return;
         }
+        var cntBtn = t.closest("[data-count]");
+        if (cntBtn) {
+          setCountedStock(cntBtn.dataset.count);
+          return;
+        }
         var peBtn = t.closest("[data-pe]");
         if (peBtn) {
           S.editP = S.editP === peBtn.dataset.pe ? null : peBtn.dataset.pe;
@@ -5473,6 +5550,7 @@
             ["in", "Restocked", function (p) { return sumQty(p.id, "Restock"); }],
             ["out", "Sold (paid)", function (p) { return sumQty(p.id, "Sale"); }],
             ["held", "Sold on credit, not paid yet", function (p) { return heldQty(p.id); }],
+            ["adj", "Count corrections", function (p) { return r3(adjQty(p)); }],
             ["stock", "In stock", function (p) { return stockOf(p.id); }],
             ["value", "Stock value", function (p) { return Math.max(0, stockOf(p.id)) * (+p.cost || 0); }],
             ["low", "Warn at", function (p) { return +p.low || 0; }],
@@ -5557,7 +5635,7 @@
           ["op", "Opening", function (r) { return r.op; }],
           ["add", "Added", function (r) { return r.add; }],
           ["sold", "Sold", function (r) { return r.sold; }],
-          ["oth", "Other", function (r) { return r.oth; }],
+          ["oth", "Corrected", function (r) { return r.oth; }],
           ["cl", "Closing", function (r) { return r.cl; }],
         ],
       };
